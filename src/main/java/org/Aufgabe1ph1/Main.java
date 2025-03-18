@@ -222,6 +222,15 @@ public class Main {
     }
 
     private static void generate(Connection connection, int num_tuples, double sparsity, int num_attributes) throws SQLException {
+        final int MAX_REPETITIONS = 5;
+
+        if (num_attributes <= 0 || num_attributes > 1600) {
+            throw new IllegalArgumentException("num_attributes must be > 0 and <= 1600.");
+        }
+        if (sparsity < 0.0 || sparsity > 1.0) {
+            throw new IllegalArgumentException("sparsity must be between 0 and 1 (inclusive).");
+        }
+
         Random random = new Random();
         Statement stmt = connection.createStatement();
 
@@ -260,9 +269,13 @@ public class Main {
                         else
                             pstmt.setNull(j + 1, Types.VARCHAR);
                     } else {
-                        if (j%2==0)
-                            pstmt.setInt(j+1, random.nextInt(1, 100));
-                        else
+                        if (j%2==0){
+                            int generatedInt;
+                            do {
+                                generatedInt = random.nextInt(1, 100);
+                            } while (countOccurrences(connection, "a" + j, generatedInt) >= MAX_REPETITIONS);
+                            pstmt.setInt(j + 1, generatedInt);
+                        } else
                             pstmt.setString(j + 1, "val" + i + "_" + j);
                     }
                 }
@@ -271,5 +284,17 @@ public class Main {
             pstmt.executeBatch();
         }
         connection.commit();
+    }
+
+    private static int countOccurrences(Connection connection, String columnName, int value) throws SQLException {
+        String query = "SELECT COUNT(*) FROM h WHERE " + columnName + " ="+value;
+        try (PreparedStatement pstmt = connection.prepareStatement(query)) {
+            try (ResultSet rs = pstmt.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getInt(1);
+                }
+            }
+        }
+        return 0;
     }
 }
