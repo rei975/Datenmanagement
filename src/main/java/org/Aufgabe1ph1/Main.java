@@ -8,7 +8,7 @@ public class Main {
     private static final String DB_HOST = "localhost";
     private static final String DB_NAME = "Datenmanagement_1";
     private static final String DB_USER = "postgres";
-    private static final String DB_PASSWORD = "cat987";
+    private static final String DB_PASSWORD = System.getenv("password");
 
     public static void main(String[] args) {
         String url = "jdbc:postgresql://" + DB_HOST + "/" + DB_NAME;
@@ -24,6 +24,7 @@ public class Main {
             insert_into_h_toy(conn);
             insert_into_v_toy_string(conn);
             insert_into_v_toy_int(conn);
+            insert_into_v_toy_null(conn);
 
             conn.commit(); // permanently saves all changes made in the current database transaction
 
@@ -31,7 +32,7 @@ public class Main {
             createToyAllView(conn);
             conn.commit();
 
-            generate(conn, 10, 0.5, 5);
+            generate(conn, 200, 0.5, 5);
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -44,12 +45,14 @@ public class Main {
         String dropSQL3 = "DROP TABLE IF EXISTS h_toy";
         String dropSQL4 = "DROP TABLE IF EXISTS v_toy_string";
         String dropSQL5 = "DROP TABLE IF EXISTS v_toy_int";
+        String dropSQL6 = "DROP TABLE IF EXISTS v_toy_null";
         try (Statement stmt = connection.createStatement()) {
             stmt.executeUpdate(dropSQL1);
             stmt.executeUpdate(dropSQL2);
             stmt.executeUpdate(dropSQL3);
             stmt.executeUpdate(dropSQL4);
             stmt.executeUpdate(dropSQL5);
+            stmt.executeUpdate(dropSQL6);
         }
     }
 
@@ -67,10 +70,15 @@ public class Main {
                 "oid INT, " +
                 "key VARCHAR(10), " +
                 "val INT)";
+        String createSQL4 = "CREATE TABLE v_toy_null (" +
+                "oid INT, " +
+                "key VARCHAR(10), " +
+                "val VARCHAR(10))";
         try (Statement stmt = connection.createStatement()) {
             stmt.executeUpdate(createSQL1);
             stmt.executeUpdate(createSQL2);
             stmt.executeUpdate(createSQL3);
+            stmt.executeUpdate(createSQL4);
         }
     }
 
@@ -142,7 +150,21 @@ public class Main {
             e.printStackTrace();
         }
     }
+    private static void insert_into_v_toy_null(Connection conn) {
+        String sql = "INSERT INTO v_toy_null (oid, key, val) VALUES (?, ?, ?)";
 
+        try (PreparedStatement pstmt = conn.prepareStatement(sql)) {
+
+            pstmt.setInt(1, 4);
+            pstmt.setString(2, null);
+            pstmt.setString(3, null);
+            pstmt.addBatch();
+
+            pstmt.executeBatch();
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
     private static void insert_into_v_toy_int(Connection conn) {
         String sql = "INSERT INTO v_toy_int (oid, key, val) VALUES (?, ?, ?)";
 
@@ -206,12 +228,16 @@ public class Main {
 //    FROM v_toy_int;
 
     private static void createToyAllView(Connection connection) {
-        String createSQL = "CREATE VIEW v_toy_all AS " +
-                "SELECT oid, key, val AS val_string, NULL::integer AS val_int " +
-                "FROM v_toy_string " +
-                "UNION ALL " +
-                "SELECT oid, key, NULL::varchar(10) AS val_string, val AS val_int " +
-                "FROM v_toy_int";
+         String createSQL = "CREATE VIEW v_toy_all AS \n" +
+                 "SELECT oid, key, val AS val_combined FROM v_toy_string \n" +
+                 "WHERE val IS NOT null  \n" +
+                 "UNION \n" +
+                 "SELECT oid, key, val::varchar(10) AS val_combined FROM v_toy_int \n" +
+                 "WHERE val IS NOT null \n" +
+                 "UNION \n" +
+                 "SELECT oid, key, val AS val_combined " +
+                 "FROM v_toy_null\n" +
+                 "ORDER BY oid ASC";
 
         try (Statement stmt = connection.createStatement()) {
             stmt.executeUpdate(createSQL);
