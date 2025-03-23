@@ -1,6 +1,7 @@
 package org.Aufgabe1ph1;
 
 import java.sql.*;
+import java.util.ArrayList;
 import java.util.Random;
 
 public class Main {
@@ -8,7 +9,7 @@ public class Main {
     private static final String DB_HOST = "localhost";
     private static final String DB_NAME = "Datenmanagement_1";
     private static final String DB_USER = "postgres";
-    private static final String DB_PASSWORD = System.getenv("password");
+    private static final String DB_PASSWORD = "cat987";
 
     public static void main(String[] args) {
         String url = "jdbc:postgresql://" + DB_HOST + "/" + DB_NAME;
@@ -32,7 +33,10 @@ public class Main {
             createToyAllView(conn);
             conn.commit();
 
-            generate(conn, 200, 0.5, 5);
+            generate(conn, 10, 0.8, 9); // table name: h
+
+            h2v(conn, "h");
+            conn.commit();
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -42,10 +46,12 @@ public class Main {
     private static void dropTables(Connection connection) throws SQLException {
         String dropSQL1 = "DROP VIEW IF EXISTS v2h_toy";
         String dropSQL2 = "DROP VIEW IF EXISTS v_toy_all";
-        String dropSQL3 = "DROP TABLE IF EXISTS h_toy";
-        String dropSQL4 = "DROP TABLE IF EXISTS v_toy_string";
-        String dropSQL5 = "DROP TABLE IF EXISTS v_toy_int";
-        String dropSQL6 = "DROP TABLE IF EXISTS v_toy_null";
+        String dropSQL3 = "DROP VIEW IF EXISTS h2v_string";
+        String dropSQL4 = "DROP VIEW IF EXISTS h2v_int";
+        String dropSQL5 = "DROP TABLE IF EXISTS h_toy";
+        String dropSQL6 = "DROP TABLE IF EXISTS v_toy_string";
+        String dropSQL7 = "DROP TABLE IF EXISTS v_toy_int";
+        String dropSQL8 = "DROP TABLE IF EXISTS v_toy_null";
         try (Statement stmt = connection.createStatement()) {
             stmt.executeUpdate(dropSQL1);
             stmt.executeUpdate(dropSQL2);
@@ -53,6 +59,8 @@ public class Main {
             stmt.executeUpdate(dropSQL4);
             stmt.executeUpdate(dropSQL5);
             stmt.executeUpdate(dropSQL6);
+            stmt.executeUpdate(dropSQL7);
+            stmt.executeUpdate(dropSQL8);
         }
     }
 
@@ -323,4 +331,77 @@ public class Main {
         }
         return 0;
     }
+
+    private static void h2v(Connection conn, String table_name) throws SQLException{
+        DatabaseMetaData metaData = conn.getMetaData();
+        ResultSet columns = metaData.getColumns(null, null, table_name, null);
+
+        ArrayList<String> instructions_int = new ArrayList<>();
+        ArrayList<String> instructions_string = new ArrayList<>();
+        ArrayList<String> attr_names_int = new ArrayList<>();
+        ArrayList<String> attr_names_string = new ArrayList<>();
+
+        columns.next(); // let out the first attribute "oid" with a primary key
+        String oid = columns.getString("COLUMN_NAME");
+
+        instructions_string.add("CREATE VIEW h2v_string AS ");
+        instructions_int.add("CREATE VIEW h2v_int AS ");
+        int count = 0;
+        while (columns.next()) {
+            String attr_name = columns.getString("COLUMN_NAME");
+            //String columnType = columns.getString("TYPE_NAME");
+            int attr_type = columns.getInt("DATA_TYPE");
+            if (attr_type==4){ // int
+                attr_names_int.add(attr_name);
+
+                instructions_int.add("SELECT oid, CAST(\'"+attr_name+"\' AS character varying(10)) AS key,"+attr_name+" AS val FROM "+table_name+" WHERE "+attr_name+" IS NOT NULL ");
+                instructions_int.add(" UNION ");
+            } else if (attr_type==12){ //varchar
+                attr_names_string.add(attr_name);
+
+                instructions_string.add("SELECT oid, CAST(\'"+attr_name+"\' AS character varying(10)) AS key,"+attr_name+" AS val FROM "+table_name+" WHERE "+attr_name+" IS NOT NULL ");
+                instructions_string.add(" UNION ");
+            }
+            count++;
+        }
+
+        instructions_string.add(" SELECT * FROM (SELECT "+oid+" FROM "+table_name+" WHERE ");
+        instructions_int.add(" SELECT * FROM (SELECT "+oid+" FROM "+table_name+" WHERE ");
+
+        ArrayList<String> all_attr_names = new ArrayList<>(attr_names_int);
+        all_attr_names.addAll(attr_names_string);
+        for (String attr_name: all_attr_names){
+            instructions_string.add(attr_name+" IS NULL AND ");
+            instructions_int.add(attr_name+" IS NULL AND ");
+        }
+        instructions_string.add(" 1=1) AS x, (");
+        instructions_int.add(" 1=1) AS x, (");
+        for (String attr_name: attr_names_string) {
+            instructions_string.add("SELECT CAST (\'"+attr_name+"\' AS character varying(10)) AS key ");
+            instructions_string.add("UNION ");
+        }
+        for (String attr_name: attr_names_int) {
+            instructions_int.add("SELECT CAST (\'"+attr_name+"\' AS character varying(10)) AS key ");
+            instructions_int.add("UNION ");
+        }
+        // remove last UNION
+        instructions_string.remove(instructions_string.size()-1);
+        instructions_int.remove(instructions_int.size()-1);
+        instructions_string.add(") AS y, (select CAST(NULL AS character varying(10)) AS value) AS z order by "+oid+", key ASC");
+        instructions_int.add(") AS y, (select CAST(NULL AS integer) AS value) AS z order by "+oid+", key ASC");
+
+        String sql_result_string = String.join("", instructions_string);
+        String sql_result_int = String.join("", instructions_int);
+//        for (String i:instructions_string){
+//            System.out.println(i);
+//        }
+        Statement stmt = conn.createStatement();
+        stmt.executeUpdate(sql_result_string);
+        stmt.executeUpdate(sql_result_int);
+    }
+
+    private static void v2h(Connection conn, String table_name) throws SQLException{
+
+    }
+
 }
