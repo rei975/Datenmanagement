@@ -42,7 +42,6 @@ public class Main {
             conn.commit();
 
             benchmark(conn);
-            merge_into_one_vertical(conn, "v_toy_string", "v_toy_int");
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -461,32 +460,41 @@ public class Main {
     }
 
     private static void benchmark(Connection conn) throws SQLException{
-        int[] arr_H={1000, 2000, 4000, 8000, 16000, 32000};
-        int[] arr_A={5, 10, 15, 20, 25, 30};
-        double[] arr_S= new double[6]; // 0.5334835042315963  ,  0.6701230223067765,  0.7667417521157982,  0.8350615111533882, 0.8833708760578991, 0.9175307555766941
+        int[] arr_H={1000, 2000, 4000}; // int[] arr_H={1000, 2000, 4000, 8000, 16000, 32000};
+        int[] arr_A={5, 10, 15}; //int[] arr_A={5, 10, 15, 20, 25, 30};
+        double[] arr_S= new double[3]; // 0.5334835042315963  ,  0.6701230223067765,  0.7667417521157982,  0.8350615111533882, 0.8833708760578991, 0.9175307555766941
 
         int jot=0;
         double idx=1.1;
-        while(jot<6){
+        while(jot<arr_S.length){
             arr_S[jot]=1-Math.pow(2, -idx);
             jot++;
             idx=idx+0.5;
         }
 
         Statement stmt = conn.createStatement();
-        for (int i=0;i<6;i++){
-            for(int j=0;j<6;j++){
-                for(int z=0;z<6;z++){
+        for (int i=0;i<arr_H.length;i++){
+            for(int j=0;j<arr_S.length;j++){
+                for(int z=0;z<arr_A.length;z++){
                     dropTables(conn);
                     generate(conn, arr_H[i], arr_S[j], arr_A[z]);
                     h2v(conn, "h");
                     v2h(conn, "h2v_string", "h2v_int", null);
                     merge_into_one_vertical(conn, "h2v_string", "h2v_int");
+//                    stmt.executeUpdate("CREATE INDEX idx_h2v_all_oid ON h2v_all (oid)");
+//                    stmt.executeUpdate("CREATE INDEX idx_h2v_int_key_val ON h2v_int (key, val)");
+//                    stmt.executeUpdate("CREATE INDEX idx_h2v_string_key_val ON h2v_string (key, val)");
+//
+//                    stmt.executeUpdate("CLUSTER h2v_all USING idx_h2v_all_oid");
+//                    stmt.executeUpdate("CLUSTER h2v_int USING idx_h2v_int_key_val");
+//                    stmt.executeUpdate("CLUSTER h2v_string USING idx_h2v_string_key_val");
                     conn.commit();
 
                     // horizontal table
                     long total_time_1=0;
                     long total_time_2=0;
+                    long total_time_3=0;
+                    long total_time_4=0;
                     for(int a=0;a<10;a++){ // 10 executions of query with different random values of ai
                         int attr_nr = (int) (Math.random() * arr_A[z]) + 1; // random no between 1 and # attributes
                         int rnd_oid = (int) (Math.random() * arr_H[i]) + 1;
@@ -506,18 +514,24 @@ public class Main {
                         total_time_2 += (endTime_2 - startTime_2)/1000000; // Duration in ms (nanoseconds without the division)
 
                         // execution in vertical
-                        /*long startTime_v = System.nanoTime();
+                        // Query i
+                        long startTime_3 = System.nanoTime();
+                        stmt.executeQuery("select * from h2v_all where oid = " + rnd_oid);
+                        long endTime_3 = System.nanoTime(); // End time
+                        total_time_3 += (endTime_3 - startTime_3)/1000000; // Duration in ms (nanoseconds without the division)
+
+                        // Query ii
+                        long startTime_4 = System.nanoTime();
                         if (attr_nr%2==0) // int
-                          stmt.executeQuery("select oid from h2v_int where key=\'"+key+"\' and val="+val);
+                            stmt.executeQuery("select oid from h2v_int where key=\'"+key+"\' and val="+val);
                         else // string
                             stmt.executeQuery("select oid from h2v_string where key=\'"+key+"\' and val=\'"+val+"\'");
-                        long endTime_v = System.nanoTime(); // End time
-                        total_time_2 += (endTime_v - startTime_v)/1000000; // Duration in ms (nanoseconds without the division)
+                        long endTime_4 = System.nanoTime(); // End time
+                        total_time_4 += (endTime_4 - startTime_4)/1000000; // Duration in ms (nanoseconds without the division)
 
-                         */
                     }
                     System.out.println("h: "+getTableSize(conn, "h")+", h2v_all: "+getTableSize(conn, "h2v_all"));
-                    System.out.format("For %d rows, %d attributes and %.4f sparsity: %.4f queries/ms in i, %.4f queries/ms in ii \n", arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_1), (10.0/total_time_2));
+                    System.out.format("For %d rows, %d attributes and %.4f sparsity: %.4f queries/ms in i(H), %.4f queries/ms in ii(H), %.4f queries/ms in i(V), %.4f queries/ms in ii(V) \n", arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_1), (10.0/total_time_2),(10.0/total_time_3),(10.0/total_time_4));
 
                 }
                 System.out.println("-------");
