@@ -481,30 +481,39 @@ public class Main {
                     conn.commit();
 
                     // horizontal table
-                    long total_time_h=0;
-                    long total_time_v=0;
+                    long total_time_1=0;
+                    long total_time_2=0;
                     for(int a=0;a<10;a++){ // 10 executions of query with different random values of ai
                         int attr_nr = (int) (Math.random() * arr_A[z]) + 1; // random no between 1 and # attributes
+                        int rnd_oid = (int) (Math.random() * arr_H[i]) + 1;
                         String key="a"+attr_nr;
                         Object val=getRandomValueFromColumn(conn, key);
 
                         // execution in horizontal
-                        long startTime_h = System.nanoTime();
+                        // Query i
+                        long startTime_1 = System.nanoTime();
+                        stmt.executeQuery("select * from v2h_string_int where oid = " + rnd_oid);
+                        long endTime_1 = System.nanoTime(); // End time
+                        total_time_1 += (endTime_1 - startTime_1)/1000000; // Duration in ms (nanoseconds without the division)
+                        // Query ii
+                        long startTime_2 = System.nanoTime();
                         stmt.executeQuery("select oid from v2h_string_int where "+key+"=\'"+val+"\'");
-                        long endTime_h = System.nanoTime(); // End time
-                        total_time_h += (endTime_h - startTime_h)/1000000; // Duration in ms (nanoseconds without the division)
+                        long endTime_2 = System.nanoTime(); // End time
+                        total_time_2 += (endTime_2 - startTime_2)/1000000; // Duration in ms (nanoseconds without the division)
 
                         // execution in vertical
-                        long startTime_v = System.nanoTime();
+                        /*long startTime_v = System.nanoTime();
                         if (attr_nr%2==0) // int
                           stmt.executeQuery("select oid from h2v_int where key=\'"+key+"\' and val="+val);
                         else // string
                             stmt.executeQuery("select oid from h2v_string where key=\'"+key+"\' and val=\'"+val+"\'");
                         long endTime_v = System.nanoTime(); // End time
-                        total_time_v += (endTime_v - startTime_v)/1000000; // Duration in ms (nanoseconds without the division)
+                        total_time_2 += (endTime_v - startTime_v)/1000000; // Duration in ms (nanoseconds without the division)
+
+                         */
                     }
 
-                    System.out.format("For %d rows, %d attributes and %.4f sparsity: %.4f queries/ms in H, %.4f queries/ms in V \n", arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_h), (10.0/total_time_v));
+                    System.out.format("For %d rows, %d attributes and %.4f sparsity: %.4f queries/ms in i, %.4f queries/ms in ii \n", arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_1), (10.0/total_time_2));
 
                 }
                 System.out.println("-------");
