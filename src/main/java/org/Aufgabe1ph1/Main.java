@@ -34,12 +34,14 @@ public class Main {
             createToyAllView(conn);
             conn.commit();
 
-            generate(conn, 10, 0.8, 9); // table name: h
+            generate(conn, 1000, 0.8, 9); // table name: h
 
-            h2v(conn, "h_toy");
+            h2v(conn, "h");
             conn.commit();
             v2h(conn, "h2v_string", "h2v_int", null);
             conn.commit();
+
+            benchmark(conn);
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -277,7 +279,7 @@ public class Main {
 
         StringBuilder createSQL = new StringBuilder("CREATE TABLE h (oid INT PRIMARY KEY");
         for (int i = 1; i <= num_attributes; i++) {
-            createSQL.append(", a").append(i).append(" VARCHAR(10)");
+            createSQL.append(", a").append(i).append(" VARCHAR(15)");
             if ((i+1)%2==0 && (i+1)<=num_attributes){
                 createSQL.append(", a").append(i+1).append(" INT");
                 i++;
@@ -359,12 +361,12 @@ public class Main {
             if (attr_type==4){ // int
                 attr_names_int.add(attr_name);
 
-                instructions_int.add("SELECT oid, CAST(\'"+attr_name+"\' AS character varying(10)) AS key,"+attr_name+" AS val FROM "+table_name+" WHERE "+attr_name+" IS NOT NULL ");
+                instructions_int.add("SELECT oid, CAST(\'"+attr_name+"\' AS character varying(15)) AS key,"+attr_name+" AS val FROM "+table_name+" WHERE "+attr_name+" IS NOT NULL ");
                 instructions_int.add(" UNION ");
             } else if (attr_type==12){ //varchar
                 attr_names_string.add(attr_name);
 
-                instructions_string.add("SELECT oid, CAST(\'"+attr_name+"\' AS character varying(10)) AS key,"+attr_name+" AS val FROM "+table_name+" WHERE "+attr_name+" IS NOT NULL ");
+                instructions_string.add("SELECT oid, CAST(\'"+attr_name+"\' AS character varying(15)) AS key,"+attr_name+" AS val FROM "+table_name+" WHERE "+attr_name+" IS NOT NULL ");
                 instructions_string.add(" UNION ");
             }
             count++;
@@ -382,17 +384,17 @@ public class Main {
         instructions_string.add(" 1=1) AS x, (");
         instructions_int.add(" 1=1) AS x, (");
         for (String attr_name: attr_names_string) {
-            instructions_string.add("SELECT CAST (\'"+attr_name+"\' AS character varying(10)) AS key ");
+            instructions_string.add("SELECT CAST (\'"+attr_name+"\' AS character varying(15)) AS key ");
             instructions_string.add("UNION ");
         }
         for (String attr_name: attr_names_int) {
-            instructions_int.add("SELECT CAST (\'"+attr_name+"\' AS character varying(10)) AS key ");
+            instructions_int.add("SELECT CAST (\'"+attr_name+"\' AS character varying(15)) AS key ");
             instructions_int.add("UNION ");
         }
         // remove last UNION
         instructions_string.remove(instructions_string.size()-1);
         instructions_int.remove(instructions_int.size()-1);
-        instructions_string.add(") AS y, (select CAST(NULL AS character varying(10)) AS value) AS z order by "+oid+", key ASC");
+        instructions_string.add(") AS y, (select CAST(NULL AS character varying(15)) AS value) AS z order by "+oid+", key ASC");
         instructions_int.add(") AS y, (select CAST(NULL AS integer) AS value) AS z order by "+oid+", key ASC");
 
         String sql_result_string = String.join("", instructions_string);
@@ -453,6 +455,87 @@ public class Main {
 
         String result = String.join("", result_array);
         stmt.executeUpdate(result);
+    }
+
+    private static void benchmark(Connection conn) throws SQLException{
+        int[] arr_H={1000, 2000, 4000, 8000, 16000, 32000};
+        int[] arr_A={5, 10, 15, 20, 25, 30};
+        double[] arr_S= new double[6]; // 0.5334835042315963  ,  0.6701230223067765,  0.7667417521157982,  0.8350615111533882, 0.8833708760578991, 0.9175307555766941
+
+        int jot=0;
+        double idx=1.1;
+        while(jot<6){
+            arr_S[jot]=1-Math.pow(2, -idx);
+            jot++;
+            idx=idx+0.5;
+        }
+
+        Statement stmt = conn.createStatement();
+        for (int i=0;i<6;i++){
+            for(int j=0;j<6;j++){
+                for(int z=0;z<6;z++){
+                    dropTables(conn);
+                    generate(conn, arr_H[i], arr_S[j], arr_A[z]);
+                    h2v(conn, "h");
+                    v2h(conn, "h2v_string", "h2v_int", null);
+                    conn.commit();
+
+                    // horizontal table
+                    long total_time_h=0;
+                    long total_time_v=0;
+                    for(int a=0;a<10;a++){ // 10 executions of query with different random values of ai
+                        int attr_nr = (int) (Math.random() * arr_A[z]) + 1; // random no between 1 and # attributes
+                        String key="a"+attr_nr;
+                        Object val=getRandomValueFromColumn(conn, key);
+
+                        // execution in horizontal
+                        long startTime_h = System.nanoTime();
+                        stmt.executeQuery("select oid from v2h_string_int where "+key+"=\'"+val+"\'");
+                        long endTime_h = System.nanoTime(); // End time
+                        total_time_h += (endTime_h - startTime_h)/1000000; // Duration in ms (nanoseconds without the division)
+
+                        // execution in vertical
+                        long startTime_v = System.nanoTime();
+                        if (attr_nr%2==0) // int
+                          stmt.executeQuery("select oid from h2v_int where key=\'"+key+"\' and val="+val);
+                        else // string
+                            stmt.executeQuery("select oid from h2v_string where key=\'"+key+"\' and val=\'"+val+"\'");
+                        long endTime_v = System.nanoTime(); // End time
+                        total_time_v += (endTime_v - startTime_v)/1000000; // Duration in ms (nanoseconds without the division)
+                    }
+
+                    System.out.format("For %d rows, %d attributes and %.4f sparsity: %.4f queries/ms in H, %.4f queries/ms in V \n", arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_h), (10.0/total_time_v));
+
+                }
+                System.out.println("-------");
+            }
+        }
+    }
+
+    // Method to fetch a random value from a given column (string or integer)
+    private static Object getRandomValueFromColumn(Connection conn, String columnName) throws SQLException {
+        ArrayList<Object> values = new ArrayList<>();
+        String query = "SELECT DISTINCT " + columnName + " FROM v2h_string_int WHERE " + columnName + " IS NOT NULL";
+
+        try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(query)) {
+            while (rs.next()) {
+                try {
+                    int intValue = rs.getInt(1);
+                    values.add(intValue);
+                } catch (SQLException e) {
+                    String stringValue = rs.getString(1);
+                    values.add(stringValue);
+                }
+            }
+        }
+
+        if (values.isEmpty()) {
+            return null; // No values found
+        }
+
+        // Select a random value from the list
+        Random rand = new Random();
+        return values.get(rand.nextInt(values.size()));
     }
 
 }
