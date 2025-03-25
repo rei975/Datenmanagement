@@ -42,6 +42,7 @@ public class Main {
             conn.commit();
 
             benchmark(conn);
+            merge_into_one_vertical(conn, "v_toy_string", "v_toy_int");
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -52,12 +53,13 @@ public class Main {
         String dropSQL1 = "DROP VIEW IF EXISTS v2h_toy";
         String dropSQL2 = "DROP VIEW IF EXISTS v_toy_all";
         String dropSQL3 = "DROP VIEW IF EXISTS v2h_string_int";
-        String dropSQL4 = "DROP VIEW IF EXISTS h2v_string";
-        String dropSQL5 = "DROP VIEW IF EXISTS h2v_int";
-        String dropSQL6 = "DROP TABLE IF EXISTS h_toy";
-        String dropSQL7 = "DROP TABLE IF EXISTS v_toy_string";
-        String dropSQL8 = "DROP TABLE IF EXISTS v_toy_int";
-        String dropSQL9 = "DROP TABLE IF EXISTS v_toy_null";
+        String dropSQL4 = "DROP TABLE IF EXISTS h2v_string";
+        String dropSQL5 = "DROP TABLE IF EXISTS h2v_int";
+        String dropSQL6 = "DROP TABLE IF EXISTS h2v_all";
+        String dropSQL7 = "DROP TABLE IF EXISTS h_toy";
+        String dropSQL8 = "DROP TABLE IF EXISTS v_toy_string";
+        String dropSQL9 = "DROP TABLE IF EXISTS v_toy_int";
+        String dropSQL10 = "DROP TABLE IF EXISTS v_toy_null";
         try (Statement stmt = connection.createStatement()) {
             stmt.executeUpdate(dropSQL1);
             stmt.executeUpdate(dropSQL2);
@@ -68,6 +70,7 @@ public class Main {
             stmt.executeUpdate(dropSQL7);
             stmt.executeUpdate(dropSQL8);
             stmt.executeUpdate(dropSQL9);
+            stmt.executeUpdate(dropSQL10);
         }
     }
 
@@ -351,8 +354,8 @@ public class Main {
         columns.next(); // let out the first attribute "oid" with a primary key
         String oid = columns.getString("COLUMN_NAME");
 
-        instructions_string.add("CREATE VIEW h2v_string AS ");
-        instructions_int.add("CREATE VIEW h2v_int AS ");
+        instructions_string.add("CREATE TABLE h2v_string AS ");
+        instructions_int.add("CREATE TABLE h2v_int AS ");
         int count = 0;
         while (columns.next()) {
             String attr_name = columns.getString("COLUMN_NAME");
@@ -478,6 +481,7 @@ public class Main {
                     generate(conn, arr_H[i], arr_S[j], arr_A[z]);
                     h2v(conn, "h");
                     v2h(conn, "h2v_string", "h2v_int", null);
+                    merge_into_one_vertical(conn, "h2v_string", "h2v_int");
                     conn.commit();
 
                     // horizontal table
@@ -512,7 +516,7 @@ public class Main {
 
                          */
                     }
-
+                    System.out.println("h: "+getTableSize(conn, "h")+", h2v_all: "+getTableSize(conn, "h2v_all"));
                     System.out.format("For %d rows, %d attributes and %.4f sparsity: %.4f queries/ms in i, %.4f queries/ms in ii \n", arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_1), (10.0/total_time_2));
 
                 }
@@ -545,6 +549,44 @@ public class Main {
         // Select a random value from the list
         Random rand = new Random();
         return values.get(rand.nextInt(values.size()));
+    }
+
+    // Methode zur Berechnung und Ausgabe der Speichergröße einer Tabelle (inkl. Indizes)
+    private static String getTableSize(Connection conn, String tableName) throws SQLException {
+        String query = "SELECT pg_size_pretty(pg_total_relation_size(?))";
+        try (PreparedStatement stmt = conn.prepareStatement(query)) {
+            stmt.setString(1, tableName);
+            try (ResultSet rs = stmt.executeQuery()) {
+                if (rs.next()) {
+                    return rs.getString(1);
+                }
+            }
+        }
+        return null;
+    }
+
+
+    private static void merge_into_one_vertical(Connection conn, String table_string, String table_int) throws SQLException{
+        Statement stmt = conn.createStatement();
+
+        String createSQL = "CREATE TABLE h2v_all AS \n" +
+                "SELECT oid, key, val AS val FROM "+table_string +"\n" +
+                "WHERE val IS NOT null  \n" +
+                "UNION \n" +
+                "SELECT oid, key, val::varchar(10) AS val FROM "+table_int +"\n" +
+                "WHERE val IS NOT null \n" +
+                "ORDER BY oid ASC";
+
+        stmt.executeUpdate(createSQL);
+        conn.commit();
+
+        Statement stmt1 = conn.createStatement();
+        ResultSet rs=stmt1.executeQuery("select oid from "+table_string+" where val is null union select oid from "+table_int+" where val is null");
+        Statement stmt2 = conn.createStatement();
+        while (rs.next()) {
+            stmt2.executeUpdate("insert into h2v_all values ("+rs.getInt("oid")+", null, null)");
+        }
+        conn.commit();
     }
 
 }
