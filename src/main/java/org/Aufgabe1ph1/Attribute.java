@@ -2,18 +2,18 @@ package org.Aufgabe1ph1;
 
 public class Attribute {
     private String name;
-    private int type;
+    private String datatype;
 
-    public Attribute(String name, int type){
+    public Attribute(String name, String type){
         this.name=name;
-        this.type=type;
+        datatype=type;
     }
 
     public String getName(){
         return name;
     }
 
-    public int getType(){
-        return type;
+    public String getType(){
+        return datatype;
     }
 }

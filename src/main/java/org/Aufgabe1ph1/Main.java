@@ -34,14 +34,14 @@ public class Main {
             createToyAllView(conn);
             conn.commit();
 
-            generate(conn, 1000, 0.8, 9); // table name: h
+            generate(conn, 1000, 0.6, 9); // table name: h
+            view_for_checking_generate(conn, "a6");
 
-            h2v(conn, "h");
-            conn.commit();
-            v2h(conn, "h2v_string", "h2v_int", null);
-            conn.commit();
+            h2v(conn, "h", "attributes");
+            merge_into_one_vertical(conn, "attributes");
+            v2h(conn, "v_all", "attributes");
 
-            benchmark(conn);
+            benchmark(conn, "attributes");
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -51,14 +51,17 @@ public class Main {
     private static void dropTables(Connection connection) throws SQLException {
         String dropSQL1 = "DROP VIEW IF EXISTS v2h_toy";
         String dropSQL2 = "DROP VIEW IF EXISTS v_toy_all";
-        String dropSQL3 = "DROP VIEW IF EXISTS v2h_string_int";
-        String dropSQL4 = "DROP TABLE IF EXISTS h2v_string";
-        String dropSQL5 = "DROP TABLE IF EXISTS h2v_int";
-        String dropSQL6 = "DROP TABLE IF EXISTS h2v_all";
-        String dropSQL7 = "DROP TABLE IF EXISTS h_toy";
-        String dropSQL8 = "DROP TABLE IF EXISTS v_toy_string";
-        String dropSQL9 = "DROP TABLE IF EXISTS v_toy_int";
-        String dropSQL10 = "DROP TABLE IF EXISTS v_toy_null";
+        String dropSQL3 = "DROP VIEW IF EXISTS h_view";
+        String dropSQL4 = "DROP VIEW IF EXISTS check_generate1";
+        String dropSQL5 = "DROP VIEW IF EXISTS check_generate2";
+        String dropSQL6 = "DROP TABLE IF EXISTS attributes";
+        String dropSQL7 = "DROP TABLE IF EXISTS v_varchar";
+        String dropSQL8 = "DROP TABLE IF EXISTS v_int4";
+        String dropSQL9 = "DROP TABLE IF EXISTS v_all";
+        String dropSQL10 = "DROP TABLE IF EXISTS h_toy";
+        String dropSQL11 = "DROP TABLE IF EXISTS v_toy_string";
+        String dropSQL12 = "DROP TABLE IF EXISTS v_toy_int";
+        String dropSQL13 = "DROP TABLE IF EXISTS v_toy_null";
         try (Statement stmt = connection.createStatement()) {
             stmt.executeUpdate(dropSQL1);
             stmt.executeUpdate(dropSQL2);
@@ -70,6 +73,9 @@ public class Main {
             stmt.executeUpdate(dropSQL8);
             stmt.executeUpdate(dropSQL9);
             stmt.executeUpdate(dropSQL10);
+            stmt.executeUpdate(dropSQL11);
+            stmt.executeUpdate(dropSQL12);
+            stmt.executeUpdate(dropSQL13);
         }
     }
 
@@ -207,12 +213,6 @@ public class Main {
         }
     }
 
-//        CREATE VIEW v2h_toy AS
-//        SELECT v0.oid, v1.val AS a1, v2.val AS a2, v3.val AS a3
-//        FROM (SELECT DISTINCT oid FROM v_toy_string UNION SELECT DISTINCT oid FROM v_toy_int) AS v0
-//        LEFT OUTER JOIN v_toy_string AS v1 ON (V0.oid = v1.oid AND v1.key = 'a1')
-//        LEFT OUTER JOIN v_toy_string AS v2 ON (V0.oid = v2.oid AND v2.key = 'a2')
-//        LEFT OUTER JOIN v_toy_int AS v3 ON (V0.oid = v3.oid AND v3.key = 'a3');
     private static void createView_v2h(Connection connection) {
         String sql = "CREATE VIEW v2h_toy AS " +
                 "SELECT v0.oid, v1.val AS a1, v2.val AS a2, v3.val AS a3 " +
@@ -228,21 +228,6 @@ public class Main {
             e.printStackTrace();
         }
     }
-
-//    CREATE VIEW v_toy_all AS
-//    SELECT
-//            oid,
-//            key,
-//    val AS val_string,
-//    NULL::integer AS val_int
-//    FROM v_toy_string
-//    UNION ALL
-//    SELECT
-//            oid,
-//            key,
-//    NULL::varchar(10) AS val_string,
-//    val AS val_int
-//    FROM v_toy_int;
 
     private static void createToyAllView(Connection connection) {
          String createSQL = "CREATE VIEW v_toy_all AS \n" +
@@ -315,7 +300,7 @@ public class Main {
                         if (j%2==0){
                             int generatedInt;
                             do {
-                                generatedInt = random.nextInt(1, 100);
+                                generatedInt = random.nextInt(1, 500);
                             } while (countOccurrences(connection, "a" + j, generatedInt) >= MAX_REPETITIONS);
                             pstmt.setInt(j + 1, generatedInt);
                         } else
@@ -327,6 +312,22 @@ public class Main {
             pstmt.executeBatch();
         }
         connection.commit();
+    }
+
+    private static void view_for_checking_generate(Connection conn, String attr_name) throws SQLException{
+        Statement stmt = conn.createStatement();
+        stmt.executeUpdate("DROP VIEW IF EXISTS check_generate1");
+        stmt.executeUpdate("CREATE VIEW check_generate1 AS SELECT "+attr_name+", COUNT(*) as occurrence_count\n" +
+                "FROM h\n" +
+                "GROUP BY "+attr_name+"\n" +
+                "HAVING COUNT(*) > 5;");
+        stmt.executeUpdate("DROP VIEW IF EXISTS check_generate2");
+        stmt.executeUpdate("CREATE VIEW check_generate2 AS SELECT \n" +
+                "    COUNT(*) AS total_rows,\n" +
+                "    SUM(CASE WHEN "+attr_name+" IS NULL THEN 1 ELSE 0 END) AS null_count,\n" +
+                "    (SUM(CASE WHEN "+attr_name+" IS NULL THEN 1 ELSE 0 END) * 100.0 / COUNT(*)) AS sparsity_percentage\n" +
+                "FROM h;");
+        conn.commit();
     }
 
     private static int countOccurrences(Connection connection, String columnName, int value) throws SQLException {
@@ -341,125 +342,95 @@ public class Main {
         return 0;
     }
 
-    private static void h2v(Connection conn, String table_name) throws SQLException{
+    private static void h2v(Connection conn, String table_name, String attributes_table_name) throws SQLException{
         DatabaseMetaData metaData = conn.getMetaData();
-        ResultSet columns = metaData.getColumns(null, null, table_name, null);
+        ResultSet columns1 = metaData.getColumns(null, null, table_name, null);
 
-        ArrayList<String> instructions_int = new ArrayList<>();
-        ArrayList<String> instructions_string = new ArrayList<>();
-        ArrayList<String> attr_names_int = new ArrayList<>();
-        ArrayList<String> attr_names_string = new ArrayList<>();
+        Statement stmt1 = conn.createStatement();
+        stmt1.executeUpdate("CREATE TABLE "+attributes_table_name+" (key varchar PRIMARY KEY, datatype varchar)");
+        stmt1.close();
 
-        columns.next(); // let out the first attribute "oid" with a primary key
-        String oid = columns.getString("COLUMN_NAME");
+        Statement stmt2 = conn.createStatement();
+        while (columns1.next()){
+            stmt2.executeUpdate("INSERT INTO "+attributes_table_name+" VALUES (\'"+columns1.getString("COLUMN_NAME")+"\',\'"+columns1.getString("TYPE_NAME")+"\')");
+        }
+        stmt2.close();
 
-        instructions_string.add("CREATE TABLE h2v_string AS ");
-        instructions_int.add("CREATE TABLE h2v_int AS ");
-        int count = 0;
-        while (columns.next()) {
-            String attr_name = columns.getString("COLUMN_NAME");
-            //String columnType = columns.getString("TYPE_NAME");
-            int attr_type = columns.getInt("DATA_TYPE");
-            if (attr_type==4){ // int
-                attr_names_int.add(attr_name);
+        Statement stmt3 = conn.createStatement();
+        ResultSet datatype = stmt3.executeQuery("SELECT DISTINCT datatype FROM "+attributes_table_name);
 
-                instructions_int.add("SELECT oid, CAST(\'"+attr_name+"\' AS character varying(15)) AS key,"+attr_name+" AS val FROM "+table_name+" WHERE "+attr_name+" IS NOT NULL ");
-                instructions_int.add(" UNION ");
-            } else if (attr_type==12){ //varchar
-                attr_names_string.add(attr_name);
+        StringBuilder result=new StringBuilder("");
+        while (datatype.next()) {
+            String datatype_string=datatype.getString("datatype");
+            result.append("CREATE TABLE v_"+datatype_string+" AS ");
 
-                instructions_string.add("SELECT oid, CAST(\'"+attr_name+"\' AS character varying(15)) AS key,"+attr_name+" AS val FROM "+table_name+" WHERE "+attr_name+" IS NOT NULL ");
-                instructions_string.add(" UNION ");
+            Statement stmt4 = conn.createStatement();
+            ResultSet attributes_current_type = stmt4.executeQuery("SELECT key FROM "+attributes_table_name+" WHERE datatype=\'"+datatype_string+"\' AND key<>\'oid\'");
+            while(attributes_current_type.next()){
+                String attr_name=attributes_current_type.getString("key");
+                result.append("SELECT oid, CAST (\'"+attr_name+"\' AS varchar) AS key, "+attr_name+" AS val FROM "+table_name+" WHERE "+attr_name+" IS NOT NULL ");
+                result.append(" UNION ");
             }
-            count++;
+            stmt4.close();
+            result.append(" SELECT * FROM (SELECT oid FROM "+table_name+" WHERE ");
+
+            Statement stmt5 = conn.createStatement();
+            ResultSet all_attr = stmt5.executeQuery("SELECT key FROM "+attributes_table_name+" WHERE key<>\'oid\'");
+            while (all_attr.next()){
+                String attr_name=all_attr.getString("key");
+                result.append(attr_name+" IS NULL AND ");
+            }
+            stmt5.close();
+            result.append(" 1=1) AS x, (");
+
+            Statement stmt6 = conn.createStatement();
+            ResultSet attributes_current_type1 = stmt6.executeQuery("SELECT key FROM "+attributes_table_name+" WHERE datatype=\'"+datatype_string+"\' AND key<>\'oid\'");
+            while (attributes_current_type1.next()){
+                String attr_name=attributes_current_type1.getString("key");
+                result.append("SELECT CAST (\'"+attr_name+"\' AS varchar) AS key ");
+                result.append("UNION ");
+            }
+            stmt6.close();
+            result.setLength(result.length() - 6); // remove the last UNION
+            result.append(") AS y, (select CAST(NULL AS "+datatype_string+") AS value) AS z order by oid, key ASC; ");
+
         }
-
-        instructions_string.add(" SELECT * FROM (SELECT "+oid+" FROM "+table_name+" WHERE ");
-        instructions_int.add(" SELECT * FROM (SELECT "+oid+" FROM "+table_name+" WHERE ");
-
-        ArrayList<String> all_attr_names = new ArrayList<>(attr_names_int);
-        all_attr_names.addAll(attr_names_string);
-        for (String attr_name: all_attr_names){
-            instructions_string.add(attr_name+" IS NULL AND ");
-            instructions_int.add(attr_name+" IS NULL AND ");
-        }
-        instructions_string.add(" 1=1) AS x, (");
-        instructions_int.add(" 1=1) AS x, (");
-        for (String attr_name: attr_names_string) {
-            instructions_string.add("SELECT CAST (\'"+attr_name+"\' AS character varying(15)) AS key ");
-            instructions_string.add("UNION ");
-        }
-        for (String attr_name: attr_names_int) {
-            instructions_int.add("SELECT CAST (\'"+attr_name+"\' AS character varying(15)) AS key ");
-            instructions_int.add("UNION ");
-        }
-        // remove last UNION
-        instructions_string.remove(instructions_string.size()-1);
-        instructions_int.remove(instructions_int.size()-1);
-        instructions_string.add(") AS y, (select CAST(NULL AS character varying(15)) AS value) AS z order by "+oid+", key ASC");
-        instructions_int.add(") AS y, (select CAST(NULL AS integer) AS value) AS z order by "+oid+", key ASC");
-
-        String sql_result_string = String.join("", instructions_string);
-        String sql_result_int = String.join("", instructions_int);
-//        for (String i:instructions_string){
-//            System.out.println(i);
-//        }
-        Statement stmt = conn.createStatement();
-        stmt.executeUpdate(sql_result_string);
-        stmt.executeUpdate(sql_result_int);
-    }
-
-    private static void v2h(Connection conn, String table_name_string, String table_name_int, String table_name_another_type) throws SQLException{
-        DatabaseMetaData metaData = conn.getMetaData();
-        ResultSet columns = metaData.getColumns(null, null, table_name_string, null);
-        columns.next(); // let out the first attribute "oid" with a primary key
-        String oid = columns.getString("COLUMN_NAME");
-
-        ArrayList<Attribute> attrb_string = new ArrayList<>();
-        ArrayList<Attribute> attrb_int = new ArrayList<>();
+        stmt3.close();
 
         Statement stmt = conn.createStatement();
-        ResultSet rs_string = stmt.executeQuery("SELECT DISTINCT key FROM " + table_name_string);
-        while (rs_string.next()) {
-            attrb_string.add(new Attribute(rs_string.getString(1),12));
-        }
-        ResultSet rs_int = stmt.executeQuery("SELECT DISTINCT key FROM " + table_name_int);
-        while (rs_int.next()) {
-            attrb_int.add(new Attribute(rs_int.getString(1),4));
-        }
-        ArrayList<Attribute> all_attrb = new ArrayList<>(attrb_int);
-        all_attrb.addAll(attrb_string);
-        all_attrb.sort(Comparator.comparing(attribute -> attribute.getName()));
-
-        ArrayList<String> sql_select = new ArrayList<>();
-        sql_select.add("CREATE VIEW v2h_string_int AS SELECT v0."+oid);
-        for (int i=0;i<all_attrb.size();i++){
-            sql_select.add(", v"+(i+1)+".val AS "+all_attrb.get(i).getName());
-        }
-
-        ArrayList<String> sql_remaining = new ArrayList<>();
-        sql_remaining.add(" FROM (SELECT DISTINCT "+ oid+" FROM "+table_name_string+" UNION SELECT DISTINCT "+oid+" FROM "+table_name_int+") AS v0");
-        for(int i=0;i< all_attrb.size();i++){
-            if(all_attrb.get(i).getType()==12) { // string
-                sql_remaining.add(" LEFT OUTER JOIN "+table_name_string+" AS v"+(i+1)+" ON (v0.oid = v"+(i+1)+".oid AND v"+(i+1)+".key = \'"+all_attrb.get(i).getName()+"\')");
-            } else if (all_attrb.get(i).getType()==4) { // int
-                sql_remaining.add(" LEFT OUTER JOIN "+table_name_int+" AS v"+(i+1)+" ON (v0.oid = v"+(i+1)+".oid AND v"+(i+1)+".key = \'"+all_attrb.get(i).getName()+"\')");
-            }
-        }
-        sql_remaining.add(" order by "+oid+" asc");
-
-        ArrayList<String> result_array = new ArrayList<>(sql_select);
-        result_array.addAll(sql_remaining);
-
-//        for(String i:result_array){
-//            System.out.println(i+"\n");
-//        }
-
-        String result = String.join("", result_array);
-        stmt.executeUpdate(result);
+        stmt.executeUpdate(result.toString());
+        stmt.close();
+        conn.commit();
     }
 
-    private static void benchmark(Connection conn) throws SQLException{
+    private static void v2h(Connection conn, String table_name, String attributes_table_name) throws SQLException{
+        Statement stmt1 = conn.createStatement();
+        ResultSet rs1 = stmt1.executeQuery("SELECT * FROM "+attributes_table_name+" where key<>\'oid\'");
+        ArrayList<Attribute> attributes=new ArrayList<>();
+        while (rs1.next()) {
+            attributes.add(new Attribute(rs1.getString("key"),rs1.getString("datatype")));
+        }
+        stmt1.close();
+
+        StringBuilder result=new StringBuilder("");
+        result.append("CREATE VIEW h_view AS SELECT v0.oid");
+        for (int i=0;i<attributes.size();i++){
+            result.append(", v"+(i+1)+".val::"+attributes.get(i).getType()+" AS "+attributes.get(i).getName());
+        }
+        result.append(" FROM (SELECT DISTINCT oid FROM "+table_name+") AS v0");
+
+        for(int i=0;i< attributes.size();i++){
+            result.append(" LEFT OUTER JOIN "+table_name+" AS v"+(i+1)+" ON (v0.oid = v"+(i+1)+".oid AND v"+(i+1)+".key = \'"+attributes.get(i).getName()+"\')");
+        }
+        result.append(" order by oid asc");
+
+        Statement stmt2=conn.createStatement();
+        stmt2.executeUpdate(result.toString());
+        stmt2.close();
+        conn.commit();
+    }
+
+    private static void benchmark(Connection conn, String attributes_table_name) throws SQLException{
         int[] arr_H={1000, 2000, 4000}; // int[] arr_H={1000, 2000, 4000, 8000, 16000, 32000};
         int[] arr_A={5, 10, 15}; //int[] arr_A={5, 10, 15, 20, 25, 30};
         double[] arr_S= new double[3]; // 0.5334835042315963  ,  0.6701230223067765,  0.7667417521157982,  0.8350615111533882, 0.8833708760578991, 0.9175307555766941
@@ -478,9 +449,9 @@ public class Main {
                 for(int z=0;z<arr_A.length;z++){
                     dropTables(conn);
                     generate(conn, arr_H[i], arr_S[j], arr_A[z]);
-                    h2v(conn, "h");
-                    v2h(conn, "h2v_string", "h2v_int", null);
-                    merge_into_one_vertical(conn, "h2v_string", "h2v_int");
+                    h2v(conn, "h", attributes_table_name);
+                    merge_into_one_vertical(conn, attributes_table_name);
+                    v2h(conn, "v_all", attributes_table_name);
 //                    stmt.executeUpdate("CREATE INDEX idx_h2v_all_oid ON h2v_all (oid)");
 //                    stmt.executeUpdate("CREATE INDEX idx_h2v_int_key_val ON h2v_int (key, val)");
 //                    stmt.executeUpdate("CREATE INDEX idx_h2v_string_key_val ON h2v_string (key, val)");
@@ -501,36 +472,33 @@ public class Main {
                         String key="a"+attr_nr;
                         Object val=getRandomValueFromColumn(conn, key);
 
-                        // execution in horizontal
+                        // horizontal modelling
                         // Query i
                         long startTime_1 = System.nanoTime();
-                        stmt.executeQuery("select * from v2h_string_int where oid = " + rnd_oid);
+                        stmt.executeQuery("select * from h where oid = " + rnd_oid);
                         long endTime_1 = System.nanoTime(); // End time
                         total_time_1 += (endTime_1 - startTime_1)/1000000; // Duration in ms (nanoseconds without the division)
+
                         // Query ii
                         long startTime_2 = System.nanoTime();
-                        stmt.executeQuery("select oid from v2h_string_int where "+key+"=\'"+val+"\'");
+                        stmt.executeQuery("select oid from h where "+key+"=\'"+val+"\'");
                         long endTime_2 = System.nanoTime(); // End time
                         total_time_2 += (endTime_2 - startTime_2)/1000000; // Duration in ms (nanoseconds without the division)
 
-                        // execution in vertical
+                        // vertical modelling
                         // Query i
                         long startTime_3 = System.nanoTime();
-                        stmt.executeQuery("select * from h2v_all where oid = " + rnd_oid);
+                        stmt.executeQuery("select * from h_view where oid = " + rnd_oid);
                         long endTime_3 = System.nanoTime(); // End time
                         total_time_3 += (endTime_3 - startTime_3)/1000000; // Duration in ms (nanoseconds without the division)
-
                         // Query ii
                         long startTime_4 = System.nanoTime();
-                        if (attr_nr%2==0) // int
-                            stmt.executeQuery("select oid from h2v_int where key=\'"+key+"\' and val="+val);
-                        else // string
-                            stmt.executeQuery("select oid from h2v_string where key=\'"+key+"\' and val=\'"+val+"\'");
+                        stmt.executeQuery("select oid from h_view where "+key+"=\'"+val+"\'");
                         long endTime_4 = System.nanoTime(); // End time
                         total_time_4 += (endTime_4 - startTime_4)/1000000; // Duration in ms (nanoseconds without the division)
 
                     }
-                    System.out.println("h: "+getTableSize(conn, "h")+", h2v_all: "+getTableSize(conn, "h2v_all"));
+                    System.out.println("h: "+getTableSize(conn, "h")+", v_all: "+getTableSize(conn, "v_all"));
                     System.out.format("For %d rows, %d attributes and %.4f sparsity: %.4f queries/ms in i(H), %.4f queries/ms in ii(H), %.4f queries/ms in i(V), %.4f queries/ms in ii(V) \n", arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_1), (10.0/total_time_2),(10.0/total_time_3),(10.0/total_time_4));
 
                 }
@@ -542,7 +510,7 @@ public class Main {
     // Method to fetch a random value from a given column (string or integer)
     private static Object getRandomValueFromColumn(Connection conn, String columnName) throws SQLException {
         ArrayList<Object> values = new ArrayList<>();
-        String query = "SELECT DISTINCT " + columnName + " FROM v2h_string_int WHERE " + columnName + " IS NOT NULL";
+        String query = "SELECT DISTINCT " + columnName + " FROM h WHERE " + columnName + " IS NOT NULL";
 
         try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(query)) {
             while (rs.next()) {
@@ -580,26 +548,34 @@ public class Main {
     }
 
 
-    private static void merge_into_one_vertical(Connection conn, String table_string, String table_int) throws SQLException{
-        Statement stmt = conn.createStatement();
-
-        String createSQL = "CREATE TABLE h2v_all AS \n" +
-                "SELECT oid, key, val AS val FROM "+table_string +"\n" +
-                "WHERE val IS NOT null  \n" +
-                "UNION \n" +
-                "SELECT oid, key, val::varchar(10) AS val FROM "+table_int +"\n" +
-                "WHERE val IS NOT null \n" +
-                "ORDER BY oid ASC";
-
-        stmt.executeUpdate(createSQL);
-        conn.commit();
+    private static void merge_into_one_vertical(Connection conn, String attributes_table_name) throws SQLException{
+        StringBuilder result1=new StringBuilder("CREATE TABLE v_all AS ");
+        StringBuilder result2=new StringBuilder("");
 
         Statement stmt1 = conn.createStatement();
-        ResultSet rs=stmt1.executeQuery("select oid from "+table_string+" where val is null union select oid from "+table_int+" where val is null");
-        Statement stmt2 = conn.createStatement();
-        while (rs.next()) {
-            stmt2.executeUpdate("insert into h2v_all values ("+rs.getInt("oid")+", null, null)");
+        ResultSet datatype = stmt1.executeQuery("SELECT DISTINCT datatype FROM "+attributes_table_name);
+        while (datatype.next()){
+            String t=datatype.getString("datatype");
+            result1.append("SELECT oid, key, val::varchar AS val FROM v_"+t+" WHERE val IS NOT NULL UNION ");
+            result2.append("select oid from v_"+t+" where val is null union ");
         }
+        result1.setLength(result1.length() - 6); // remove the last UNION
+        result2.setLength(result2.length() - 6); // remove the last UNION
+        stmt1.close();
+        result1.append("ORDER BY oid ASC");
+
+        Statement stmt2 = conn.createStatement();
+        stmt2.executeUpdate(result1.toString());
+        conn.commit();
+
+        Statement stmt3 = conn.createStatement();
+        ResultSet rs_oid=stmt3.executeQuery(result2.toString());
+        while (rs_oid.next()) {
+            Statement stmt4 = conn.createStatement();
+            stmt4.executeUpdate("insert into v_all values ("+rs_oid.getInt("oid")+", null, null)");
+            stmt4.close();
+        }
+        stmt3.close();
         conn.commit();
     }
 
