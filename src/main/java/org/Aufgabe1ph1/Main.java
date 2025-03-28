@@ -21,18 +21,14 @@ public class Main {
 
             // SQL statements won't be committed automatically, need to call conn.commit(); to save changes permanently
             // you can roll back a transaction using conn.rollback()
-            conn.setAutoCommit(false);
+            conn.setAutoCommit(true);
 
             insert_into_h_toy(conn);
             insert_into_v_toy_string(conn);
             insert_into_v_toy_int(conn);
             insert_into_v_toy_null(conn);
-
-            conn.commit(); // permanently saves all changes made in the current database transaction
-
             createView_v2h(conn);
             createToyAllView(conn);
-            conn.commit();
 
             generate(conn, 1000, 0.6, 9); // table name: h
             view_for_checking_generate(conn, "a6");
@@ -311,7 +307,6 @@ public class Main {
             }
             pstmt.executeBatch();
         }
-        connection.commit();
     }
 
     private static void view_for_checking_generate(Connection conn, String attr_name) throws SQLException{
@@ -327,7 +322,6 @@ public class Main {
                 "    SUM(CASE WHEN "+attr_name+" IS NULL THEN 1 ELSE 0 END) AS null_count,\n" +
                 "    (SUM(CASE WHEN "+attr_name+" IS NULL THEN 1 ELSE 0 END) * 100.0 / COUNT(*)) AS sparsity_percentage\n" +
                 "FROM h;");
-        conn.commit();
     }
 
     private static int countOccurrences(Connection connection, String columnName, int value) throws SQLException {
@@ -400,7 +394,6 @@ public class Main {
         Statement stmt = conn.createStatement();
         stmt.executeUpdate(result.toString());
         stmt.close();
-        conn.commit();
     }
 
     private static void v2h(Connection conn, String table_name, String attributes_table_name) throws SQLException{
@@ -427,7 +420,6 @@ public class Main {
         Statement stmt2=conn.createStatement();
         stmt2.executeUpdate(result.toString());
         stmt2.close();
-        conn.commit();
     }
 
     private static void benchmark(Connection conn, String attributes_table_name) throws SQLException{
@@ -452,14 +444,19 @@ public class Main {
                     h2v(conn, "h", attributes_table_name);
                     merge_into_one_vertical(conn, attributes_table_name);
                     v2h(conn, "v_all", attributes_table_name);
-//                    stmt.executeUpdate("CREATE INDEX idx_h2v_all_oid ON h2v_all (oid)");
-//                    stmt.executeUpdate("CREATE INDEX idx_h2v_int_key_val ON h2v_int (key, val)");
-//                    stmt.executeUpdate("CREATE INDEX idx_h2v_string_key_val ON h2v_string (key, val)");
-//
-//                    stmt.executeUpdate("CLUSTER h2v_all USING idx_h2v_all_oid");
-//                    stmt.executeUpdate("CLUSTER h2v_int USING idx_h2v_int_key_val");
-//                    stmt.executeUpdate("CLUSTER h2v_string USING idx_h2v_string_key_val");
-                    conn.commit();
+
+                    // index each of the 3 columns in vertical table
+                    stmt.executeUpdate("CREATE INDEX idx_v_all_oid ON v_all (oid)");
+                    stmt.executeUpdate("CREATE INDEX idx_v_all_key ON v_all (key)");
+                    stmt.executeUpdate("CREATE INDEX idx_v_all_val ON v_all (val)");
+
+                    // cluster horizontal table by oid
+                    stmt.executeUpdate("CREATE INDEX idx_h_oid ON h (oid)");
+                    stmt.executeUpdate("CLUSTER h USING idx_h_oid");
+
+                    // vertical clustered by oid vs key
+                    //stmt.executeUpdate("CLUSTER v_all USING idx_v_all_oid");
+                    //stmt.executeUpdate("CLUSTER v_all USING idx_v_all_key");
 
                     // horizontal table
                     long total_time_1=0;
@@ -471,6 +468,9 @@ public class Main {
                         int rnd_oid = (int) (Math.random() * arr_H[i]) + 1;
                         String key="a"+attr_nr;
                         Object val=getRandomValueFromColumn(conn, key);
+
+                        // index every column involved in a query on the horizontal table
+                        stmt.executeUpdate("CREATE INDEX IF NOT EXISTS idx_h_"+key+" ON h ("+key+")");
 
                         // horizontal modelling
                         // Query i
@@ -566,7 +566,6 @@ public class Main {
 
         Statement stmt2 = conn.createStatement();
         stmt2.executeUpdate(result1.toString());
-        conn.commit();
 
         Statement stmt3 = conn.createStatement();
         ResultSet rs_oid=stmt3.executeQuery(result2.toString());
@@ -576,7 +575,6 @@ public class Main {
             stmt4.close();
         }
         stmt3.close();
-        conn.commit();
     }
 
 }
