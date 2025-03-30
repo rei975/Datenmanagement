@@ -3,7 +3,8 @@ package org.Aufgabe1ph1;
 import java.sql.*;
 import java.util.ArrayList;
 import java.util.Random;
-import java.util.Comparator;
+import java.io.FileWriter;
+import java.io.IOException;
 
 public class Main {
 
@@ -30,7 +31,7 @@ public class Main {
             createView_v2h(conn);
             createToyAllView(conn);
 
-            generate(conn, 1000, 0.6, 9); // table name: h
+            generate(conn, 1000, 0.85, 6); // table name: h
             view_for_checking_generate(conn, "a6");
 
             h2v(conn, "h", "attributes");
@@ -410,7 +411,7 @@ public class Main {
         for (int i=0;i<attributes.size();i++){
             result.append(", v"+(i+1)+".val::"+attributes.get(i).getType()+" AS "+attributes.get(i).getName());
         }
-        result.append(" FROM (SELECT DISTINCT oid FROM "+table_name+") AS v0");
+        result.append(" FROM (SELECT distinct oid FROM "+table_name+") AS v0");
 
         for(int i=0;i< attributes.size();i++){
             result.append(" LEFT OUTER JOIN "+table_name+" AS v"+(i+1)+" ON (v0.oid = v"+(i+1)+".oid AND v"+(i+1)+".key = \'"+attributes.get(i).getName()+"\')");
@@ -423,9 +424,9 @@ public class Main {
     }
 
     private static void benchmark(Connection conn, String attributes_table_name) throws SQLException{
-        int[] arr_H={1000, 2000, 4000}; // int[] arr_H={1000, 2000, 4000, 8000, 16000, 32000};
-        int[] arr_A={5, 10, 15}; //int[] arr_A={5, 10, 15, 20, 25, 30};
-        double[] arr_S= new double[3]; // 0.5334835042315963  ,  0.6701230223067765,  0.7667417521157982,  0.8350615111533882, 0.8833708760578991, 0.9175307555766941
+        int[] arr_H={1000, 2000, 4000, 8000, 16000, 32000}; // int[] arr_H={1000, 2000, 4000, 8000, 16000, 32000};
+        int[] arr_A={5, 10, 15, 20, 25, 30}; //int[] arr_A={5, 10, 15, 20, 25, 30};
+        double[] arr_S= new double[6]; // 0.5335  ,  0.6701,  0.7667,  0.8351, 0.8834, 0.9175
 
         int jot=0;
         double idx=1.1;
@@ -435,8 +436,12 @@ public class Main {
             idx=idx+0.5;
         }
 
+        String filePath = "benchmark_results_cluster_oid.csv";
         Statement stmt = conn.createStatement();
-        for (int i=0;i<arr_H.length;i++){
+        try (FileWriter writer = new FileWriter(filePath)) {
+            writer.append("Rows,Attributes,Sparsity,Query_i(H) (queries/ms),Query_ii(H) (queries/ms),Query_i(V) (queries/ms),Query_ii(V) (queries/ms),size of h,size of v\n");
+            System.out.println("Writing results to csv file...");
+            for (int i=0;i<arr_H.length;i++){
             for(int j=0;j<arr_S.length;j++){
                 for(int z=0;z<arr_A.length;z++){
                     dropTables(conn);
@@ -455,7 +460,7 @@ public class Main {
                     stmt.executeUpdate("CLUSTER h USING idx_h_oid");
 
                     // vertical clustered by oid vs key
-                    //stmt.executeUpdate("CLUSTER v_all USING idx_v_all_oid");
+                    stmt.executeUpdate("CLUSTER v_all USING idx_v_all_oid");
                     //stmt.executeUpdate("CLUSTER v_all USING idx_v_all_key");
 
                     // horizontal table
@@ -498,12 +503,16 @@ public class Main {
                         total_time_4 += (endTime_4 - startTime_4)/1000000; // Duration in ms (nanoseconds without the division)
 
                     }
-                    System.out.println("h: "+getTableSize(conn, "h")+", v_all: "+getTableSize(conn, "v_all"));
-                    System.out.format("For %d rows, %d attributes and %.4f sparsity: %.4f queries/ms in i(H), %.4f queries/ms in ii(H), %.4f queries/ms in i(V), %.4f queries/ms in ii(V) \n", arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_1), (10.0/total_time_2),(10.0/total_time_3),(10.0/total_time_4));
+                    //System.out.format("For %d rows, %d attributes and %.4f sparsity: %.4f queries/ms in i(H), %.4f queries/ms in ii(H), %.4f queries/ms in i(V), %.4f queries/ms in ii(V), %s h, %s v \n", arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_1), (10.0/total_time_2),(10.0/total_time_3),(10.0/total_time_4), getTableSize(conn, "h"), getTableSize(conn, "v_all"));
+                    writer.append(String.format("%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%s\n",arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_1), (10.0/total_time_2),(10.0/total_time_3),(10.0/total_time_4), getTableSize(conn, "h"), getTableSize(conn, "v_all")));
 
                 }
-                System.out.println("-------");
+                //System.out.println("-------");
             }
+        }
+            System.out.println("CSV file written successfully!");
+        }catch (IOException e) {
+            e.printStackTrace();
         }
     }
 
