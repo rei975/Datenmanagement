@@ -1,4 +1,4 @@
-package org.Aufgabe1ph1;
+package org.Aufgabe1;
 
 import java.sql.*;
 import java.util.ArrayList;
@@ -38,7 +38,7 @@ public class Main {
             merge_into_one_vertical(conn, "attributes");
             v2h(conn, "v_all", "attributes");
 
-            benchmark(conn, "attributes");
+            //benchmark(conn, "attributes");
         } catch (SQLException e) {
             e.printStackTrace();
         }
@@ -48,7 +48,7 @@ public class Main {
     private static void dropTables(Connection connection) throws SQLException {
         String dropSQL1 = "DROP VIEW IF EXISTS v2h_toy";
         String dropSQL2 = "DROP VIEW IF EXISTS v_toy_all";
-        String dropSQL3 = "DROP VIEW IF EXISTS h_view";
+        String dropSQL3 = "DROP VIEW IF EXISTS h_view CASCADE";
         String dropSQL4 = "DROP VIEW IF EXISTS check_generate1";
         String dropSQL5 = "DROP VIEW IF EXISTS check_generate2";
         String dropSQL6 = "DROP TABLE IF EXISTS attributes";
@@ -259,7 +259,7 @@ public class Main {
         Random random = new Random();
         Statement stmt = connection.createStatement();
 
-        stmt.executeUpdate("DROP TABLE IF EXISTS h");
+        stmt.executeUpdate("DROP TABLE IF EXISTS h CASCADE");
 
         StringBuilder createSQL = new StringBuilder("CREATE TABLE h (oid INT PRIMARY KEY");
         for (int i = 1; i <= num_attributes; i++) {
@@ -423,10 +423,35 @@ public class Main {
         stmt2.close();
     }
 
+//    private static void v2h(Connection conn, String table_name, String attributes_table_name) throws SQLException {
+//        Statement stmt1 = conn.createStatement();
+//        ResultSet rs1 = stmt1.executeQuery("SELECT * FROM " + attributes_table_name + " WHERE key <> 'oid'");
+//        ArrayList<Attribute> attributes = new ArrayList<>();
+//
+//        while (rs1.next()) {
+//            attributes.add(new Attribute(rs1.getString("key"), rs1.getString("datatype")));
+//        }
+//        stmt1.close();
+//
+//        StringBuilder result = new StringBuilder();
+//        result.append("CREATE VIEW h_view AS SELECT oid");
+//
+//        for (Attribute attr : attributes) {
+//            result.append(", MAX(CASE WHEN key = '").append(attr.getName())
+//                    .append("' THEN val::").append(attr.getType()).append(" END) AS ").append(attr.getName());
+//        }
+//
+//        result.append(" FROM ").append(table_name).append(" GROUP BY oid ORDER BY oid ASC");
+//
+//        Statement stmt2 = conn.createStatement();
+//        stmt2.executeUpdate(result.toString());
+//        stmt2.close();
+//    }
+
     private static void benchmark(Connection conn, String attributes_table_name) throws SQLException{
-        int[] arr_H={1000, 2000, 4000, 8000, 16000, 32000}; // int[] arr_H={1000, 2000, 4000, 8000, 16000, 32000};
-        int[] arr_A={5, 10, 15, 20, 25, 30}; //int[] arr_A={5, 10, 15, 20, 25, 30};
-        double[] arr_S= new double[6]; // 0.5335  ,  0.6701,  0.7667,  0.8351, 0.8834, 0.9175
+        int[] arr_H={1000, 2000, 4000, 8000}; // int[] arr_H={1000, 2000, 4000, 8000, 16000, 32000};
+        int[] arr_A={5, 10, 15, 20}; //int[] arr_A={5, 10, 15, 20, 25, 30};
+        double[] arr_S= new double[4]; // 0.5335  ,  0.6701,  0.7667,  0.8351, 0.8834, 0.9175
 
         int jot=0;
         double idx=1.1;
@@ -436,10 +461,10 @@ public class Main {
             idx=idx+0.5;
         }
 
-        String filePath = "benchmark_results_cluster_oid.csv";
         Statement stmt = conn.createStatement();
+        String filePath = "benchmark_results.csv";
         try (FileWriter writer = new FileWriter(filePath)) {
-            writer.append("Rows,Attributes,Sparsity,Query_i(H) (queries/ms),Query_ii(H) (queries/ms),Query_i(V) (queries/ms),Query_ii(V) (queries/ms),size of h,size of v\n");
+            writer.append("Rows,Attributes,Sparsity,q_i_h_queries_ms,q_ii_h_queries_ms,q_i_v_queries_ms,q_ii_v_queries_ms,q_i_h_api_queries_ms,q_ii_h_api_queries_ms,q_i_v_api_queries_ms,q_ii_v_api_queries_ms,h_size,v_size\n");
             System.out.println("Writing results to csv file...");
             for (int i=0;i<arr_H.length;i++){
             for(int j=0;j<arr_S.length;j++){
@@ -451,31 +476,67 @@ public class Main {
                     v2h(conn, "v_all", attributes_table_name);
 
                     // index each of the 3 columns in vertical table
-                    stmt.executeUpdate("CREATE INDEX idx_v_all_oid ON v_all (oid)");
-                    stmt.executeUpdate("CREATE INDEX idx_v_all_key ON v_all (key)");
-                    stmt.executeUpdate("CREATE INDEX idx_v_all_val ON v_all (val)");
+                    //stmt.executeUpdate("CREATE INDEX idx_v_all_oid ON v_all (oid)");
+                    //stmt.executeUpdate("CREATE INDEX idx_v_all_key ON v_all (key)");
+                    //stmt.executeUpdate("CREATE INDEX idx_v_all_val ON v_all (val)");
 
                     // cluster horizontal table by oid
-                    stmt.executeUpdate("CREATE INDEX idx_h_oid ON h (oid)");
-                    stmt.executeUpdate("CLUSTER h USING idx_h_oid");
+                    //stmt.executeUpdate("CREATE INDEX idx_h_oid ON h (oid)");
+                    //stmt.executeUpdate("CLUSTER h USING idx_h_oid");
 
                     // vertical clustered by oid vs key
-                    stmt.executeUpdate("CLUSTER v_all USING idx_v_all_oid");
+                    //stmt.executeUpdate("CLUSTER v_all USING idx_v_all_oid");
                     //stmt.executeUpdate("CLUSTER v_all USING idx_v_all_key");
+
+                    stmt.executeUpdate("CREATE OR REPLACE FUNCTION q_h_i(oid_param INT)\n" +
+                            "RETURNS SETOF h AS $$\n" +
+                            "BEGIN\n" +
+                            "    RETURN QUERY\n" +
+                            "    SELECT * FROM h\n" +
+                            "    WHERE h.oid = oid_param;\n" +
+                            "END;\n" +
+                            "$$ LANGUAGE plpgsql;");
+                    stmt.executeUpdate("CREATE OR REPLACE FUNCTION q_h_ii(attr_name VARCHAR, attr_value VARCHAR)\n" +
+                            "RETURNS TABLE (oid INT) AS $$\n" +
+                            "BEGIN\n" +
+                            "    RETURN QUERY\n" +
+                            "    EXECUTE format('SELECT h.oid FROM h WHERE %I = %L', attr_name, attr_value);\n" +
+                            "END;\n" +
+                            "$$ LANGUAGE plpgsql;");
+                    stmt.executeUpdate("CREATE OR REPLACE FUNCTION q_v_i(oid_param INT)\n" +
+                            "RETURNS SETOF h_view AS $$\n" +
+                            "BEGIN\n" +
+                            "    RETURN QUERY\n" +
+                            "    SELECT * FROM h_view\n" +
+                            "    WHERE h_view.oid = oid_param;\n" +
+                            "END;\n" +
+                            "$$ LANGUAGE plpgsql;\n");
+                    stmt.executeUpdate("CREATE OR REPLACE FUNCTION q_v_ii(key_param VARCHAR, val_param VARCHAR)\n" +
+                            "RETURNS TABLE (oid INT) AS $$\n" +
+                            "BEGIN\n" +
+                            "    RETURN QUERY\n" +
+                            "    EXECUTE format('SELECT h_view.oid FROM h_view WHERE %I = %L', key_param, val_param);\n" +
+                            "END;\n" +
+                            "$$ LANGUAGE plpgsql;");
 
                     // horizontal table
                     long total_time_1=0;
                     long total_time_2=0;
                     long total_time_3=0;
                     long total_time_4=0;
-                    for(int a=0;a<10;a++){ // 10 executions of query with different random values of ai
+                    long total_time_5=0;
+                    long total_time_6=0;
+                    long total_time_7=0;
+                    long total_time_8=0;
+                    int no_queries=50;
+                    for(int a=0;a<no_queries;a++){
                         int attr_nr = (int) (Math.random() * arr_A[z]) + 1; // random no between 1 and # attributes
                         int rnd_oid = (int) (Math.random() * arr_H[i]) + 1;
                         String key="a"+attr_nr;
                         Object val=getRandomValueFromColumn(conn, key);
 
                         // index every column involved in a query on the horizontal table
-                        stmt.executeUpdate("CREATE INDEX IF NOT EXISTS idx_h_"+key+" ON h ("+key+")");
+                        //stmt.executeUpdate("CREATE INDEX IF NOT EXISTS idx_h_"+key+" ON h ("+key+")");
 
                         // horizontal modelling
                         // Query i
@@ -502,9 +563,33 @@ public class Main {
                         long endTime_4 = System.nanoTime(); // End time
                         total_time_4 += (endTime_4 - startTime_4)/1000000; // Duration in ms (nanoseconds without the division)
 
+                        // API q_h_i
+                        long startTime_5 = System.nanoTime();
+                        stmt.executeQuery("select * from q_h_i("+rnd_oid+")");
+                        long endTime_5 = System.nanoTime(); // End time
+                        total_time_5 += (endTime_5 - startTime_5)/1000000; // Duration in ms (nanoseconds without the division)
+
+                        // API q_h_ii
+                        long startTime_6 = System.nanoTime();
+                        stmt.executeQuery("select * from q_h_ii(\'"+key+"\', \'"+val+"\')");
+                        long endTime_6 = System.nanoTime(); // End time
+                        total_time_6 += (endTime_6 - startTime_6)/1000000; // Duration in ms (nanoseconds without the division)
+
+                        // API q_v_i
+                        long startTime_7 = System.nanoTime();
+                        stmt.executeQuery("select * from q_v_i("+rnd_oid+")");
+                        long endTime_7 = System.nanoTime(); // End time
+                        total_time_7 += (endTime_7 - startTime_7)/1000000; // Duration in ms (nanoseconds without the division)
+
+                        // API q_v_ii
+                        long startTime_8 = System.nanoTime();
+                        stmt.executeQuery("select * from q_v_ii(\'"+key+"\', \'"+val+"\')");
+                        long endTime_8 = System.nanoTime(); // End time
+                        total_time_8 += (endTime_8 - startTime_8)/1000000; // Duration in ms (nanoseconds without the division)
+
                     }
                     //System.out.format("For %d rows, %d attributes and %.4f sparsity: %.4f queries/ms in i(H), %.4f queries/ms in ii(H), %.4f queries/ms in i(V), %.4f queries/ms in ii(V), %s h, %s v \n", arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_1), (10.0/total_time_2),(10.0/total_time_3),(10.0/total_time_4), getTableSize(conn, "h"), getTableSize(conn, "v_all"));
-                    writer.append(String.format("%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%s\n",arr_H[i], arr_A[z], arr_S[j], (10.0/total_time_1), (10.0/total_time_2),(10.0/total_time_3),(10.0/total_time_4), getTableSize(conn, "h"), getTableSize(conn, "v_all")));
+                    writer.append(String.format("%d,%d,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%.4f,%s,%s\n",arr_H[i], arr_A[z], arr_S[j], ((double)no_queries/total_time_1), ((double)no_queries/total_time_2),((double)no_queries/total_time_3),((double)no_queries/total_time_4),((double)no_queries/total_time_5),((double)no_queries/total_time_6),((double)no_queries/total_time_7),((double)no_queries/total_time_8), getTableSize(conn, "h"), getTableSize(conn, "v_all")));
 
                 }
                 //System.out.println("-------");

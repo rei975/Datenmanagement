@@ -1,4 +1,4 @@
-package org.Aufgabe1ph1;
+package org.Aufgabe1;
 
 public class Attribute {
     private String name;
