@@ -40,8 +40,8 @@ public class Main {
             System.out.println("C_toy:");
             printMatrix(c_toy);
             System.out.println("-------");
-            System.out.println("C_toy_client:");
-            printMatrix(multiplyMatrices_client(A_toy, B_toy));
+            System.out.println("Multiply approach0 correct?: "+areMatricesEqual(c_toy, multiply_approach0(A_toy, B_toy)));
+            System.out.println("Multiply approach1 correct?: "+areMatricesEqual(c_toy, multiply_approach1(conn, "A_toy", "B_toy")));
 
 
 
@@ -134,66 +134,75 @@ public class Main {
 
         return matrix;
     }
-    public static ResultSet multiplyMatrices_dbms(Connection conn, String A, String B){
+
+    //ph1 point4
+    public static double[][] multiply_approach0(double[][] m1, double[][] m2) {
+        int m = m1.length;
+        int l = m1[0].length;
+        int n = m2[0].length;
+
+        double[][] result = new double[m][n];
+
+        for (int i = 0; i < m; i++) {
+            for (int j = 0; j < n; j++) {
+                for (int k = 0; k < l; k++) {
+                    result[i][j] += m1[i][k] * m2[k][j];
+                }
+            }
+        }
+
+        return result;
+    }
+
+    //ph1 point5
+    public static ResultSet multiply_approach1(Connection conn, String A, String B){
         String multiplySQL = "SELECT " + A + ".i, " + B + ".j, SUM(" + A + ".val*" + B + ".val)\n" +
                 "FROM " + A + ", " + B +"\n" +
                 "WHERE " + A + ".j =" + B + ".i\n" +
                 "GROUP BY " + A + ".i, " + B + ".j;";
+        try{
+            Statement stmt = conn.createStatement();
+            ResultSet result = stmt.executeQuery(multiplySQL);
+            return result;
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+        return null;
+    }
 
-        try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(multiplySQL)) {
-            while (rs.next()) {
-                try {
-                    int i = rs.getInt(1);
-                    int j = rs.getInt(2);
-                    double val = rs.getDouble(3);
-                } catch (SQLException e) {
-                    e.printStackTrace();
+    public static boolean areMatricesEqual(double[][] matrix1, ResultSet matrix2){
+        try {
+            while(matrix2.next()) {
+                int i = matrix2.getInt(1);
+                int j = matrix2.getInt(2);
+                double val = matrix2.getDouble(3);
+                if (matrix1[i-1][j-1] != val) { // starts from 1 according to the example
+                    return false;
                 }
             }
-            return rs;
+            matrix2.close();
         } catch (SQLException e) {
             throw new RuntimeException(e);
         }
-
+        return true;
     }
-    /**
-     * Matrix Multiplikation
-     *
-     * @param m1 Matrix 1
-     * @param m2 Matrix 2
-     * @return Ergebnismatrix
-     */
-    //https://www.java-programmieren.com/matrix-multiplikation-java.php
-    public static double[][] multiplyMatrices_client(double[][] m1, double[][] m2) {
-        double[][] ergebnismatrix = null;
 
-        if (m1[0].length == m2.length) {
-            int zeilenm1 = m1.length;
-            int spaltenm1 = m1[0].length;
-            int spalenm2 = m2[0].length;
+    public static boolean areMatricesEqual(double[][] a, double[][] b) {
+        if (a.length != b.length) return false;
+        if (a[0].length != b[0].length) return false;
 
-            ergebnismatrix = new double[zeilenm1][spalenm2];
+        int rows = a.length;
+        int cols = a[0].length;
 
-            for (int i = 0; i < zeilenm1; i++) {
-                for (int j = 0; j < spalenm2; j++) {
-                    ergebnismatrix[i][j] = 0;
-                    for (int k = 0; k < spaltenm1; k++) {
-                        ergebnismatrix[i][j] += m1[i][k] * m2[k][j];
-                    }
-                }
-            }
-        } else {
-            int zeilen = m1.length;
-            int spalten = m1[0].length;
-
-            ergebnismatrix = new double[zeilen][spalten];
-            for (int i = 0; i < m1.length; i++) {
-                for (int j = 0; j < m1[0].length; j++) {
-                    ergebnismatrix[i][j] = 0;
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < cols; j++) {
+                if (a[i][j]!=b[i][j]) {
+                    return false;
                 }
             }
         }
-        return ergebnismatrix;
+
+        return true;
     }
 
 }
