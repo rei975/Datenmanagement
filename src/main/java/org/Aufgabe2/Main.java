@@ -1,9 +1,6 @@
 package org.Aufgabe2;
 
-import java.sql.Connection;
-import java.sql.DriverManager;
-import java.sql.SQLException;
-import java.sql.Statement;
+import java.sql.*;
 import java.util.ArrayList;
 import java.util.Random;
 import java.util.SplittableRandom;
@@ -25,21 +22,26 @@ public class Main {
             importMatrix(conn, "A_toy",generateToyMatrix(l-1,l));
             importMatrix(conn, "B_toy",generateToyMatrix(l,l-1));
             System.out.println("A_toy:");
-            printMatrix(generateToyMatrix(l-1,l));
+            double[][] A_toy = generateToyMatrix(l-1,l);
+            printMatrix(A_toy);
             System.out.println("-------");
             System.out.println("B_toy:");
-            printMatrix(generateToyMatrix(l,l-1));
+            double[][] B_toy = generateToyMatrix(l,l-1);
+            printMatrix(B_toy);
 
             // generate C_toy by hand (designed for l=3)
             double[][] c_toy=new double[l-1][l-1];
-            c_toy[0][0]=9.0;
+            c_toy[0][0]=10.0;
             c_toy[0][1]=-7.0;
             c_toy[1][0]=20.0;
-            c_toy[1][1]=-27.0;
+            c_toy[1][1]=-28.0;
             importMatrix(conn, "C_toy",c_toy);
             System.out.println("-------");
             System.out.println("C_toy:");
             printMatrix(c_toy);
+            System.out.println("-------");
+            System.out.println("C_toy_client:");
+            printMatrix(multiplyMatrices_client(A_toy, B_toy));
 
 
 
@@ -132,7 +134,66 @@ public class Main {
 
         return matrix;
     }
+    public static ResultSet multiplyMatrices_dbms(Connection conn, String A, String B){
+        String multiplySQL = "SELECT " + A + ".i, " + B + ".j, SUM(" + A + ".val*" + B + ".val)\n" +
+                "FROM " + A + ", " + B +"\n" +
+                "WHERE " + A + ".j =" + B + ".i\n" +
+                "GROUP BY " + A + ".i, " + B + ".j;";
 
+        try (Statement stmt = conn.createStatement(); ResultSet rs = stmt.executeQuery(multiplySQL)) {
+            while (rs.next()) {
+                try {
+                    int i = rs.getInt(1);
+                    int j = rs.getInt(2);
+                    double val = rs.getDouble(3);
+                } catch (SQLException e) {
+                    e.printStackTrace();
+                }
+            }
+            return rs;
+        } catch (SQLException e) {
+            throw new RuntimeException(e);
+        }
 
+    }
+    /**
+     * Matrix Multiplikation
+     *
+     * @param m1 Matrix 1
+     * @param m2 Matrix 2
+     * @return Ergebnismatrix
+     */
+    //https://www.java-programmieren.com/matrix-multiplikation-java.php
+    public static double[][] multiplyMatrices_client(double[][] m1, double[][] m2) {
+        double[][] ergebnismatrix = null;
+
+        if (m1[0].length == m2.length) {
+            int zeilenm1 = m1.length;
+            int spaltenm1 = m1[0].length;
+            int spalenm2 = m2[0].length;
+
+            ergebnismatrix = new double[zeilenm1][spalenm2];
+
+            for (int i = 0; i < zeilenm1; i++) {
+                for (int j = 0; j < spalenm2; j++) {
+                    ergebnismatrix[i][j] = 0;
+                    for (int k = 0; k < spaltenm1; k++) {
+                        ergebnismatrix[i][j] += m1[i][k] * m2[k][j];
+                    }
+                }
+            }
+        } else {
+            int zeilen = m1.length;
+            int spalten = m1[0].length;
+
+            ergebnismatrix = new double[zeilen][spalten];
+            for (int i = 0; i < m1.length; i++) {
+                for (int j = 0; j < m1[0].length; j++) {
+                    ergebnismatrix[i][j] = 0;
+                }
+            }
+        }
+        return ergebnismatrix;
+    }
 
 }
