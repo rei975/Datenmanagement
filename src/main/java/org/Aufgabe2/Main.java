@@ -18,7 +18,30 @@ public class Main {
         String url = "jdbc:postgresql://" + DB_HOST + "/" + DB_NAME;
 
         try (Connection conn = DriverManager.getConnection(url, DB_USER, DB_PASSWORD)) {
-            generate(conn, 3, 0.4);
+            int l=3;
+            generate(conn, l, 0.4);
+
+            // phase 1/point 3
+            importMatrix(conn, "A_toy",generateToyMatrix(l-1,l));
+            importMatrix(conn, "B_toy",generateToyMatrix(l,l-1));
+            System.out.println("A_toy:");
+            printMatrix(generateToyMatrix(l-1,l));
+            System.out.println("-------");
+            System.out.println("B_toy:");
+            printMatrix(generateToyMatrix(l,l-1));
+
+            // generate C_toy by hand (designed for l=3)
+            double[][] c_toy=new double[l-1][l-1];
+            c_toy[0][0]=9.0;
+            c_toy[0][1]=-7.0;
+            c_toy[1][0]=20.0;
+            c_toy[1][1]=-27.0;
+            importMatrix(conn, "C_toy",c_toy);
+            System.out.println("-------");
+            System.out.println("C_toy:");
+            printMatrix(c_toy);
+
+
 
         } catch (SQLException e) {
             e.printStackTrace();
@@ -29,11 +52,11 @@ public class Main {
     public static void generate(Connection connection, int l, double sparsity){
         double[][] matrixA=generateRandomMatrix(l-1, l, sparsity);
         double[][] matrixB=generateRandomMatrix(l, l-1, sparsity);
-        System.out.println("A:");
-        printMatrix(matrixA);
-        System.out.println("-------");
-        System.out.println("B:");
-        printMatrix(matrixB);
+        //System.out.println("A:");
+        //printMatrix(matrixA);
+        //System.out.println("-------");
+        //System.out.println("B:");
+        //printMatrix(matrixB);
         try{
             importMatrix(connection, "A", matrixA);
             importMatrix(connection, "B", matrixB);
@@ -88,4 +111,28 @@ public class Main {
             }
         }
     }
+
+    // phase1/point 3
+    // toy example
+    public static double[][] generateToyMatrix (int rows, int columns) {
+        double[][] matrix=new double[rows][columns];
+
+        int counter=0;
+        for (int i = 0; i < rows; i++) {
+            for (int j = 0; j < columns; j++) {
+                if ((counter+i)%5==0)
+                    matrix[i][j]=0;
+                else if((counter+j)%3==0)
+                    matrix[i][j]=-counter;
+                else
+                    matrix[i][j]=counter;
+                counter++;
+            }
+        }
+
+        return matrix;
+    }
+
+
+
 }
