@@ -10,33 +10,32 @@ import javax.xml.parsers.SAXParser;
 import javax.xml.parsers.SAXParserFactory;
 import java.io.*;
 import java.sql.*;
-import java.util.Arrays;
-import java.util.Random;
+import java.util.*;
 import java.io.FileWriter;
 import java.io.IOException;
-import java.util.Set;
 
 public class Main {
 
     private static final String DB_HOST = "localhost";
     private static final String DB_NAME = "Datenmanagement_3";
     private static final String DB_USER = "postgres";
-    private static final String DB_PASSWORD = "cat987";
+    private static final String DB_PASSWORD = "ffo10feom";
 
     private static Connection connection;
     public static void main(String[] args) {
         String url = "jdbc:postgresql://" + DB_HOST + "/" + DB_NAME;
 
         try (Connection conn = DriverManager.getConnection(url, DB_USER, DB_PASSWORD)) {
-            connection=conn;
+            connection = conn;
 
             // Phase 1
-
             dropTables();
             createTables();
-            DblpHandler handler=parse_xml("toy_example.txt");
+            DblpHandler handler = parse_xml("toy_example.txt");
             to_edge_model(handler);
 
+            // Phase 1 Punkt 2
+            calculateXPathAxes();
 
         } catch (SQLException e) {
             e.printStackTrace();
@@ -115,6 +114,124 @@ public class Main {
         xmlBuilder.append("\b\b\b</bib>");
         System.out.println(xmlBuilder.toString()); // to prove correctness of parsing (after the structure change)
     }
+
+    public static void calculateXPathAxes() throws SQLException {
+        // i. Ancestor für "Daniel Ulrich Schmitt"
+        System.out.println("Ancestors of 'Daniel Ulrich Schmitt':");
+        List<Integer> ancestors = getAncestors("Daniel Ulrich Schmitt");
+        printNodes(ancestors);
+
+        // ii. Descendants für VLDB 2023 (id=2)
+        System.out.println("\nDescendants of VLDB 2023 (id=2):");
+        List<Integer> descendants = getDescendants(2);
+        printNodes(descendants);
+
+        // iii. Siblings für SchmittKAMM23 und SchalerHS23
+        System.out.println("\nFollowing siblings of SchmittKAMM23:");
+        List<Integer> followingSiblings = getFollowingSiblings("SchmittKAMM23");
+        printNodes(followingSiblings);
+
+        System.out.println("\nPreceding siblings of SchalerHS23:");
+        List<Integer> precedingSiblings = getPrecedingSiblings("SchalerHS23");
+        printNodes(precedingSiblings);
+    }
+
+    private static List<Integer> getAncestors(String authorName) throws SQLException {
+        List<Integer> ancestors = new ArrayList<>();
+        String sql = "WITH RECURSIVE ancestor_nodes AS (" +
+                "  SELECT n.id, e.fromId FROM node n " +
+                "  JOIN edge e ON n.id = e.toId " +
+                "  WHERE n.content = ? " +
+                "  UNION " +
+                "  SELECT n.id, e.fromId FROM node n " +
+                "  JOIN edge e ON n.id = e.toId " +
+                "  JOIN ancestor_nodes an ON n.id = an.fromId" +
+                ") SELECT id FROM ancestor_nodes";
+
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            stmt.setString(1, authorName);
+            ResultSet rs = stmt.executeQuery();
+            while (rs.next()) {
+                ancestors.add(rs.getInt("id"));
+            }
+        }
+        return ancestors;
+    }
+
+    private static List<Integer> getDescendants(int nodeId) throws SQLException {
+        List<Integer> descendants = new ArrayList<>();
+        String sql = "WITH RECURSIVE descendant_nodes AS (" +
+                "  SELECT toId FROM edge WHERE fromId = ? " +
+                "  UNION " +
+                "  SELECT e.toId FROM edge e " +
+                "  JOIN descendant_nodes dn ON e.fromId = dn.toId" +
+                ") SELECT toId FROM descendant_nodes";
+
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            stmt.setInt(1, nodeId);
+            ResultSet rs = stmt.executeQuery();
+            while (rs.next()) {
+                descendants.add(rs.getInt("toId"));
+            }
+        }
+        return descendants;
+    }
+
+    private static List<Integer> getFollowingSiblings(String s_id) throws SQLException {
+        List<Integer> siblings = new ArrayList<>();
+        String sql = "SELECT n2.id FROM node n1 " +
+                "JOIN edge e1 ON n1.id = e1.toId " +
+                "JOIN edge e2 ON e1.fromId = e2.fromId " +
+                "JOIN node n2 ON e2.toId = n2.id " +
+                "WHERE n1.s_id = ? AND e2.toId > e1.toId " +
+                "ORDER BY e2.toId";
+
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            stmt.setString(1, s_id);
+            ResultSet rs = stmt.executeQuery();
+            while (rs.next()) {
+                siblings.add(rs.getInt("id"));
+            }
+        }
+        return siblings;
+    }
+
+    private static List<Integer> getPrecedingSiblings(String s_id) throws SQLException {
+        List<Integer> siblings = new ArrayList<>();
+        String sql = "SELECT n2.id FROM node n1 " +
+                "JOIN edge e1 ON n1.id = e1.toId " +
+                "JOIN edge e2 ON e1.fromId = e2.fromId " +
+                "JOIN node n2 ON e2.toId = n2.id " +
+                "WHERE n1.s_id = ? AND e2.toId < e1.toId " +
+                "ORDER BY e2.toId DESC";
+
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            stmt.setString(1, s_id);
+            ResultSet rs = stmt.executeQuery();
+            while (rs.next()) {
+                siblings.add(rs.getInt("id"));
+            }
+        }
+        return siblings;
+    }
+
+    private static void printNodes(List<Integer> nodeIds) throws SQLException {
+        String sql = "SELECT id, s_id, type, content FROM node WHERE id = ?";
+        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
+            for (int id : nodeIds) {
+                stmt.setInt(1, id);
+                ResultSet rs = stmt.executeQuery();
+                if (rs.next()) {
+                    System.out.printf("ID: %d, s_id: %s, type: %s, content: %s%n",
+                            rs.getInt("id"),
+                            rs.getString("s_id"),
+                            rs.getString("type"),
+                            rs.getString("content"));
+                }
+            }
+        }
+    }
+
 
     private static final Set<String> allowedTypes = Set.of(
             "article", "inproceedings", "proceedings", "book",
