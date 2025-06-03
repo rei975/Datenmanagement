@@ -19,7 +19,7 @@ public class Main {
     private static final String DB_HOST = "localhost";
     private static final String DB_NAME = "Datenmanagement_3";
     private static final String DB_USER = "postgres";
-    private static final String DB_PASSWORD = "ffo10feom";
+    private static final String DB_PASSWORD = "cat987"; //"ffo10feom";
 
     private static Connection connection;
     public static void main(String[] args) {
@@ -35,7 +35,15 @@ public class Main {
             to_edge_model(handler);
 
             // Phase 1 Punkt 2
-            calculateXPathAxes();
+            create_functions();
+
+            createViewsAncestors("author", "Daniel Ulrich Schmitt");
+            createViewDescendants(2);
+            createViewFollowing("SchmittKAMM23");
+            createViewPreciding("SchalerHS23");
+
+            //createViewFollowing("SchalerHS23");
+            //createViewPreciding("SchmittKAMM23");
 
         } catch (SQLException e) {
             e.printStackTrace();
@@ -83,10 +91,14 @@ public class Main {
     private static void dropTables() throws SQLException {
         String drop1 = "DROP TABLE IF EXISTS Edge;";
         String drop2 = "DROP TABLE IF EXISTS Node;";
+        String drop3 = "DROP VIEW IF EXISTS ancestors_view1;";
+        String drop4 = "DROP VIEW IF EXISTS ancestors_view2;";
 
         try (Statement stmt = connection.createStatement()) {
             stmt.executeUpdate(drop1); // Drop Edge first due to possible foreign key dependencies
             stmt.executeUpdate(drop2);
+            stmt.executeUpdate(drop3);
+            stmt.executeUpdate(drop4);
         }
     }
 
@@ -104,6 +116,81 @@ public class Main {
         }
     }
 
+    private static void create_functions() throws SQLException {
+        String sql1 =
+                "CREATE OR REPLACE FUNCTION get_ancestors(start_node_id INTEGER) " +
+                        "RETURNS TABLE (ancestor_id INTEGER, s_id VARCHAR, type VARCHAR, content VARCHAR) AS $$ " +
+                        "BEGIN " +
+                        "    RETURN QUERY " +
+                        "    WITH RECURSIVE ancestor_nodes AS ( " +
+                        "        SELECT e.fromId " +
+                        "        FROM edge e " +
+                        "        WHERE e.toId = start_node_id " +
+                        "        UNION " +
+                        "        SELECT e.fromId " +
+                        "        FROM edge e " +
+                        "        INNER JOIN ancestor_nodes an ON e.toId = an.fromId " +
+                        "    ) " +
+                        "    SELECT fromId AS ancestor_id, n.s_id, n.type, n.content FROM ancestor_nodes " +
+                        "    INNER JOIN node n on n.id=ancestor_nodes.fromId; " +
+                        "END; " +
+                        "$$ LANGUAGE plpgsql;";
+
+        String sql2 =
+                "CREATE OR REPLACE FUNCTION get_descendants(start_node_id INTEGER) " +
+                        "RETURNS TABLE (descendant_id INTEGER, s_id VARCHAR, type VARCHAR, content VARCHAR) AS $$ " +
+                        "BEGIN " +
+                        "    RETURN QUERY " +
+                        "    WITH RECURSIVE descendant_nodes AS ( " +
+                        "        SELECT e.toId " +
+                        "        FROM edge e " +
+                        "        WHERE e.fromId = start_node_id " +
+                        "        UNION " +
+                        "        SELECT e.toId " +
+                        "        FROM edge e " +
+                        "        INNER JOIN descendant_nodes dn ON e.fromId = dn.toId " +
+                        "    ) " +
+                        "    SELECT toId AS descendant_id, n.s_id, n.type, n.content FROM descendant_nodes" +
+                        "    INNER JOIN node n on n.id=descendant_nodes.toId; " +
+                        "END; " +
+                        "$$ LANGUAGE plpgsql;";
+
+        String sql3 =
+                "CREATE OR REPLACE FUNCTION get_following_siblings(node_id INTEGER) " +
+                        "RETURNS TABLE (sibling_id INTEGER, s_id VARCHAR, type VARCHAR, content VARCHAR) AS $$ " +
+                        "BEGIN " +
+                        "    RETURN QUERY " +
+                        "    SELECT n2.id, n2.s_id, n2.type, n2.content " +
+                        "    FROM edge e1 " +
+                        "    JOIN edge e2 ON e1.fromId = e2.fromId " +
+                        "    JOIN node n2 ON e2.toId = n2.id " +
+                        "    WHERE e1.toId = node_id AND e2.toId > e1.toId " +
+                        "    ORDER BY e2.toId; " +
+                        "END; " +
+                        "$$ LANGUAGE plpgsql;";
+
+        String sql4 =
+                "CREATE OR REPLACE FUNCTION get_preceding_siblings(node_id INTEGER) " +
+                        "RETURNS TABLE (sibling_id INTEGER, s_id VARCHAR, type VARCHAR, content VARCHAR) AS $$ " +
+                        "BEGIN " +
+                        "    RETURN QUERY " +
+                        "    SELECT n2.id, n2.s_id, n2.type, n2.content " +
+                        "    FROM edge e1 " +
+                        "    JOIN edge e2 ON e1.fromId = e2.fromId " +
+                        "    JOIN node n2 ON e2.toId = n2.id " +
+                        "    WHERE e1.toId = node_id AND e2.toId < e1.toId " +
+                        "    ORDER BY e2.toId DESC; " +
+                        "END; " +
+                        "$$ LANGUAGE plpgsql;";
+
+        try (Statement stmt = connection.createStatement()) {
+            stmt.execute(sql1);
+            stmt.execute(sql2);
+            stmt.execute(sql3);
+            stmt.execute(sql4);
+        }
+    }
+
     public static void to_edge_model(DblpHandler handler) throws SQLException {
         Node rootNode = handler.bibNode;
         StringBuilder xmlBuilder = new StringBuilder();
@@ -114,125 +201,6 @@ public class Main {
         xmlBuilder.append("\b\b\b</bib>");
         System.out.println(xmlBuilder.toString()); // to prove correctness of parsing (after the structure change)
     }
-
-    public static void calculateXPathAxes() throws SQLException {
-        // i. Ancestor für "Daniel Ulrich Schmitt"
-        System.out.println("Ancestors of 'Daniel Ulrich Schmitt':");
-        List<Integer> ancestors = getAncestors("Daniel Ulrich Schmitt");
-        printNodes(ancestors);
-
-        // ii. Descendants für VLDB 2023 (id=2)
-        System.out.println("\nDescendants of VLDB 2023 (id=2):");
-        List<Integer> descendants = getDescendants(2);
-        printNodes(descendants);
-
-        // iii. Siblings für SchmittKAMM23 und SchalerHS23
-        System.out.println("\nFollowing siblings of SchmittKAMM23:");
-        List<Integer> followingSiblings = getFollowingSiblings("SchmittKAMM23");
-        printNodes(followingSiblings);
-
-        System.out.println("\nPreceding siblings of SchalerHS23:");
-        List<Integer> precedingSiblings = getPrecedingSiblings("SchalerHS23");
-        printNodes(precedingSiblings);
-    }
-
-    private static List<Integer> getAncestors(String authorName) throws SQLException {
-        List<Integer> ancestors = new ArrayList<>();
-        String sql = "WITH RECURSIVE ancestor_nodes AS (" +
-                "  SELECT n.id, e.fromId FROM node n " +
-                "  JOIN edge e ON n.id = e.toId " +
-                "  WHERE n.content = ? " +
-                "  UNION " +
-                "  SELECT n.id, e.fromId FROM node n " +
-                "  JOIN edge e ON n.id = e.toId " +
-                "  JOIN ancestor_nodes an ON n.id = an.fromId" +
-                ") SELECT id FROM ancestor_nodes";
-
-        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
-            stmt.setString(1, authorName);
-            ResultSet rs = stmt.executeQuery();
-            while (rs.next()) {
-                ancestors.add(rs.getInt("id"));
-            }
-        }
-        return ancestors;
-    }
-
-    private static List<Integer> getDescendants(int nodeId) throws SQLException {
-        List<Integer> descendants = new ArrayList<>();
-        String sql = "WITH RECURSIVE descendant_nodes AS (" +
-                "  SELECT toId FROM edge WHERE fromId = ? " +
-                "  UNION " +
-                "  SELECT e.toId FROM edge e " +
-                "  JOIN descendant_nodes dn ON e.fromId = dn.toId" +
-                ") SELECT toId FROM descendant_nodes";
-
-        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
-            stmt.setInt(1, nodeId);
-            ResultSet rs = stmt.executeQuery();
-            while (rs.next()) {
-                descendants.add(rs.getInt("toId"));
-            }
-        }
-        return descendants;
-    }
-
-    private static List<Integer> getFollowingSiblings(String s_id) throws SQLException {
-        List<Integer> siblings = new ArrayList<>();
-        String sql = "SELECT n2.id FROM node n1 " +
-                "JOIN edge e1 ON n1.id = e1.toId " +
-                "JOIN edge e2 ON e1.fromId = e2.fromId " +
-                "JOIN node n2 ON e2.toId = n2.id " +
-                "WHERE n1.s_id = ? AND e2.toId > e1.toId " +
-                "ORDER BY e2.toId";
-
-        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
-            stmt.setString(1, s_id);
-            ResultSet rs = stmt.executeQuery();
-            while (rs.next()) {
-                siblings.add(rs.getInt("id"));
-            }
-        }
-        return siblings;
-    }
-
-    private static List<Integer> getPrecedingSiblings(String s_id) throws SQLException {
-        List<Integer> siblings = new ArrayList<>();
-        String sql = "SELECT n2.id FROM node n1 " +
-                "JOIN edge e1 ON n1.id = e1.toId " +
-                "JOIN edge e2 ON e1.fromId = e2.fromId " +
-                "JOIN node n2 ON e2.toId = n2.id " +
-                "WHERE n1.s_id = ? AND e2.toId < e1.toId " +
-                "ORDER BY e2.toId DESC";
-
-        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
-            stmt.setString(1, s_id);
-            ResultSet rs = stmt.executeQuery();
-            while (rs.next()) {
-                siblings.add(rs.getInt("id"));
-            }
-        }
-        return siblings;
-    }
-
-    private static void printNodes(List<Integer> nodeIds) throws SQLException {
-        String sql = "SELECT id, s_id, type, content FROM node WHERE id = ?";
-        try (PreparedStatement stmt = connection.prepareStatement(sql)) {
-            for (int id : nodeIds) {
-                stmt.setInt(1, id);
-                ResultSet rs = stmt.executeQuery();
-                if (rs.next()) {
-                    System.out.printf("ID: %d, s_id: %s, type: %s, content: %s%n",
-                            rs.getInt("id"),
-                            rs.getString("s_id"),
-                            rs.getString("type"),
-                            rs.getString("content"));
-                }
-            }
-        }
-    }
-
-
     private static final Set<String> allowedTypes = Set.of(
             "article", "inproceedings", "proceedings", "book",
             "ncollection", "phdthesis", "mastersthesis", "www",
@@ -295,6 +263,90 @@ public class Main {
         }
     }
 
+    public static void createViewsAncestors(String type, String content) {
+        String query = "SELECT id FROM node WHERE type = ? AND content = ?";
 
+        try (PreparedStatement pst = connection.prepareStatement(query)) {
+            pst.setString(1, type);
+            pst.setString(2, content);
+            ResultSet rs = pst.executeQuery();
+
+            int index = 1;
+            while (rs.next()) {
+                int id = rs.getInt("id");
+                String viewName = "ancestors_view" + index;
+
+                String viewSQL = "CREATE OR REPLACE VIEW " + viewName + " AS " +
+                        "SELECT * FROM get_ancestors(" + id + ");";
+
+                try (Statement st = connection.createStatement()) {
+                    st.executeUpdate(viewSQL);
+                }
+                index++;
+            }
+
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static void createViewDescendants(int nodeId) {
+        String viewName = "descendants_view";
+
+        String viewSQL = "CREATE OR REPLACE VIEW " + viewName + " AS " +
+                "SELECT * FROM get_descendants(" + nodeId + ");";
+
+        try (Statement st = connection.createStatement()) {
+            st.executeUpdate(viewSQL);
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static void createViewFollowing(String s_id) {
+        String query = "SELECT id FROM node WHERE s_id = ?";
+
+        try (PreparedStatement pst = connection.prepareStatement(query)) {
+            pst.setString(1, s_id);
+            ResultSet rs = pst.executeQuery();
+
+            if (rs.next()) {
+                int id = rs.getInt("id");
+                String viewName = "following_view";
+
+                String viewSQL = "CREATE OR REPLACE VIEW " + viewName + " AS " +
+                        "SELECT * FROM get_following_siblings(" + id + ");";
+
+                try (Statement st = connection.createStatement()) {
+                    st.executeUpdate(viewSQL);
+                }
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
+
+    public static void createViewPreciding(String s_id) {
+        String query = "SELECT id FROM node WHERE s_id = ?";
+
+        try (PreparedStatement pst = connection.prepareStatement(query)) {
+            pst.setString(1, s_id);
+            ResultSet rs = pst.executeQuery();
+
+            if (rs.next()) {
+                int id = rs.getInt("id");
+                String viewName = "preciding_view";
+
+                String viewSQL = "CREATE OR REPLACE VIEW " + viewName + " AS " +
+                        "SELECT * FROM get_preceding_siblings(" + id + ");";
+
+                try (Statement st = connection.createStatement()) {
+                    st.executeUpdate(viewSQL);
+                }
+            }
+        } catch (SQLException e) {
+            e.printStackTrace();
+        }
+    }
 
 }
