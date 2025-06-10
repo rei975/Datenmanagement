@@ -66,7 +66,7 @@ public class DblpHandler extends DefaultHandler{
     public void endElement (String uri, String name, String qName) {
         // consider only leaf nodes
         if (qName!="bib" && qName!="article" && qName!="inproceedings" && qName!="proceedings" && qName!="book"
-                && qName!="ncollection" && qName!="phdthesis" && qName!= "mastersthesis" && qName!= "www"
+                && qName!="ncollection" && qName!="incollection" && qName!="phdthesis" && qName!= "mastersthesis" && qName!= "www"
                 && qName!= "person" && qName!="data"){
             xml +="<"+qName+">"+content+"</"+qName+">\n      ";
             Node leafNode=new Node(null, qName, content);
@@ -99,7 +99,7 @@ public class DblpHandler extends DefaultHandler{
     public void endDocument ()
     {
         //System.out.println("End document");
-        //System.out.println(xml_as_string);
+        //System.out.println(xml);
     }
 
     // in case another venue is encountered, which is same as another vanue previously created, it should not be inserted again in the tree structure
