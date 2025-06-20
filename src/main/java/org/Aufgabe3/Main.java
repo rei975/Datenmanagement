@@ -20,7 +20,7 @@ public class Main {
     private static final String DB_HOST = "localhost";
     private static final String DB_NAME = "Datenmanagement_3";
     private static final String DB_USER = "postgres";
-    private static final String DB_PASSWORD = "cat987"; //"ffo10feom";
+    private static final String DB_PASSWORD = "ffo10feom";
 
     private static Connection connection;
     public static void main(String[] args) {
@@ -48,7 +48,7 @@ public class Main {
             System.out.println("Is the axis calculation of accel correct? "+correctness_accel());
 
             // ----------------------------------------------------------------------------------------
-
+/*
             // Phase 2
 
             // create the file my_small_bib.xml
@@ -63,7 +63,12 @@ public class Main {
 
             create_view_nikolaus();
 
+*/
+            // Phase 3.1 direkt nach correctness_accel()
+            test_fenster_optimierung();
 
+            // Phase 3.2
+            test_ff30();
 
         } catch (SQLException e) {
             e.printStackTrace();
@@ -290,12 +295,185 @@ public class Main {
                 "END;\n" +
                 "$$ LANGUAGE plpgsql;";
 
+        String sql6 =
+                        "CREATE OR REPLACE FUNCTION get_tree_height() " +
+                        "RETURNS INTEGER AS $$ " +
+                        "DECLARE max_depth INTEGER; BEGIN " +
+                        "WITH RECURSIVE tree_path AS ( " +
+                        "    SELECT id, parent, 1 AS depth FROM accel WHERE parent IS NULL " +
+                        "    UNION ALL " +
+                        "    SELECT a.id, a.parent, tp.depth + 1 FROM accel a JOIN tree_path tp ON a.parent = tp.id " +
+                        ") " +
+                        "SELECT MAX(depth) INTO max_depth FROM tree_path; " +
+                        "RETURN max_depth; END; $$ LANGUAGE plpgsql;";
+
+        String sql7 =
+                        "CREATE OR REPLACE FUNCTION accel_optimized(axis TEXT, node_id INTEGER) " +
+                        "RETURNS TABLE(id INTEGER, post INTEGER, s_id VARCHAR, parent INTEGER, type VARCHAR) AS $$ " +
+                        "DECLARE " +
+                        "    vPre INTEGER; vPost INTEGER; vParent INTEGER; tree_height INTEGER; " +
+                        "BEGIN " +
+                        "    SELECT a.id, a.post, a.parent INTO vPre, vPost, vParent FROM accel a WHERE a.id = node_id; " +
+                        "    IF axis = 'descendants' THEN " +
+                        "        SELECT get_tree_height() INTO tree_height; " +
+                        "        RETURN QUERY SELECT * FROM accel a " +
+                        "        WHERE a.id > vPre AND a.id <= (vPost + tree_height) " +
+                        "          AND a.post >= (vPre - tree_height) AND a.post < vPost; " +
+                        "    ELSIF axis = 'ancestors' THEN " +
+                        "        RETURN QUERY SELECT * FROM accel a WHERE a.id < vPre AND a.post > vPost; " +
+                        "    ELSIF axis = 'following_siblings' THEN " +
+                        "        RETURN QUERY SELECT * FROM accel a WHERE a.id > vPre AND a.post > vPost AND a.parent = vParent; " +
+                        "    ELSIF axis = 'preceding_siblings' THEN " +
+                        "        RETURN QUERY SELECT * FROM accel a WHERE a.id < vPre AND a.post < vPost AND a.parent = vParent; " +
+                        "    ELSE RAISE EXCEPTION 'Unbekannte Achse: %', axis; END IF; " +
+                        "END; $$ LANGUAGE plpgsql;";
+
+        String sql8 =
+                        "CREATE OR REPLACE FUNCTION accel_single_axis_ff30(\n" +
+                        "    p_axis TEXT, \n" +
+                        "    p_node_id INTEGER\n" +
+                        ")\n" +
+                        "RETURNS TABLE(\n" +
+                        "    out_id INTEGER, \n" +
+                        "    out_post INTEGER,\n" +
+                        "    out_s_id VARCHAR,\n" +
+                        "    out_parent INTEGER,\n" +
+                        "    out_type VARCHAR\n" +
+                        ") AS $$\n" +
+                        "DECLARE\n" +
+                        "    v_id INTEGER;\n" +
+                        "    v_post INTEGER;\n" +
+                        "    v_parent INTEGER;\n" +
+                        "BEGIN\n" +
+                        "    SELECT a.id, a.post, a.parent INTO v_id, v_post, v_parent \n" +
+                        "    FROM accel a \n" +
+                        "    WHERE a.id = p_node_id;\n" +
+                        "    \n" +
+                        "    IF p_axis = 'descendants' THEN\n" +
+                        "        RETURN QUERY\n" +
+                        "        SELECT \n" +
+                        "            a.id AS out_id,\n" +
+                        "            a.post AS out_post,\n" +
+                        "            a.s_id AS out_s_id,\n" +
+                        "            a.parent AS out_parent,\n" +
+                        "            a.type AS out_type\n" +
+                        "        FROM accel a\n" +
+                        "        WHERE \n" +
+                        "            a.id > v_id AND\n" +
+                        "            a.id < (SELECT MIN(a2.id) FROM accel a2 WHERE a2.id > v_id AND a2.post > v_post)\n" +
+                        "        ORDER BY a.id;\n" +
+                        "    \n" +
+                        "    ELSIF p_axis = 'ancestors' THEN\n" +
+                        "        RETURN QUERY\n" +
+                        "        SELECT \n" +
+                        "            a.id AS out_id,\n" +
+                        "            a.post AS out_post,\n" +
+                        "            a.s_id AS out_s_id,\n" +
+                        "            a.parent AS out_parent,\n" +
+                        "            a.type AS out_type\n" +
+                        "        FROM accel a\n" +
+                        "        WHERE \n" +
+                        "            a.post > v_post AND\n" +
+                        "            a.id < v_id\n" +
+                        "        ORDER BY a.post DESC;\n" +
+                        "    \n" +
+                        "    ELSE\n" +
+                        "        RAISE EXCEPTION 'Unbekannte Achse: %', p_axis;\n" +
+                        "    END IF;\n" +
+                        "END;\n" +
+                        "$$ LANGUAGE plpgsql;";
+
         try (Statement stmt = connection.createStatement()) {
             stmt.execute(sql1);
             stmt.execute(sql2);
             stmt.execute(sql3);
             stmt.execute(sql4);
             stmt.execute(sql5);
+            stmt.execute(sql6);
+            stmt.execute(sql7);
+            stmt.execute(sql8);
+        }
+    }
+
+    // 2. Neue Testmethode für Phase 3.1
+    private static void test_fenster_optimierung() throws SQLException {
+        System.out.println("\n=== Phase 3.1 - Fenstergrößen-Optimierung ===");
+
+        // Test für descendants (Knoten-ID 2)
+        String testDescendants = """
+        SELECT 
+            (SELECT COUNT(*) FROM accel('descendants', 2)) AS original_count,
+            (SELECT COUNT(*) FROM accel_optimized('descendants', 2)) AS optimized_count,
+            (SELECT NOT EXISTS (
+                (SELECT id FROM accel('descendants', 2) EXCEPT SELECT id FROM accel_optimized('descendants', 2))
+                UNION
+                (SELECT id FROM accel_optimized('descendants', 2) EXCEPT SELECT id FROM accel('descendants', 2))
+            )) AS is_correct
+        """;
+
+        // Test für ancestors (Knoten-ID 4)
+        String testAncestors = """
+        SELECT 
+            (SELECT COUNT(*) FROM accel('ancestors', 4)) AS original_count,
+            (SELECT COUNT(*) FROM accel_optimized('ancestors', 4)) AS optimized_count,
+            (SELECT NOT EXISTS (
+                (SELECT id FROM accel('ancestors', 4) EXCEPT SELECT id FROM accel_optimized('ancestors', 4))
+                UNION
+                (SELECT id FROM accel_optimized('ancestors', 4) EXCEPT SELECT id FROM accel('ancestors', 4))
+            )) AS is_correct
+        """;
+
+        try (Statement stmt = connection.createStatement()) {
+            // Test descendants
+            ResultSet rs = stmt.executeQuery(testDescendants);
+            if (rs.next()) {
+                System.out.println("Test für descendants (Knoten 2):");
+                System.out.println("Originale Knoten: " + rs.getInt("original_count"));
+                System.out.println("Optimierte Knoten: " + rs.getInt("optimized_count"));
+                System.out.println("Ergebnisse identisch? " + rs.getBoolean("is_correct"));
+            }
+
+            // Test ancestors
+            rs = stmt.executeQuery(testAncestors);
+            if (rs.next()) {
+                System.out.println("Test für ancestors (Knoten 4):");
+                System.out.println("Originale Knoten: " + rs.getInt("original_count"));
+                System.out.println("Optimierte Knoten: " + rs.getInt("optimized_count"));
+                System.out.println("Ergebnisse identisch? " + rs.getBoolean("is_correct"));
+            }
+        }
+    }
+
+    // 2. Neue Testmethode für Phase 3.2
+    private static void test_ff30() throws SQLException {
+        System.out.println("\n=== Phase 3.2 - Single-Axis-Zugriff (FF30) ===");
+
+        // Test für descendants (Knoten-ID 2)
+        String testDescendants = """
+        SELECT 
+            (SELECT COUNT(*) FROM accel_optimized('descendants', 2)) = 
+            (SELECT COUNT(*) FROM accel_single_axis_ff30('descendants', 2)) AS is_correct
+        """;
+
+        // Test für ancestors (Knoten-ID 4)
+        String testAncestors = """
+        SELECT 
+            (SELECT COUNT(*) FROM accel_optimized('ancestors', 4)) = 
+            (SELECT COUNT(*) FROM accel_single_axis_ff30('ancestors', 4)) AS is_correct
+        """;
+
+        try (Statement stmt = connection.createStatement()) {
+            // Test descendants
+            ResultSet rs = stmt.executeQuery(testDescendants);
+            if (rs.next()) {
+                System.out.println("Single-Axis (descendants) korrekt? " + rs.getBoolean("is_correct"));
+            }
+
+            // Test ancestors
+            rs = stmt.executeQuery(testAncestors);
+            if (rs.next()) {
+                System.out.println("Single-Axis (ancestors) korrekt? " + rs.getBoolean("is_correct"));
+            }
         }
     }
 
