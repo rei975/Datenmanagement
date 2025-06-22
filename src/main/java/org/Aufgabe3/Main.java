@@ -4,6 +4,7 @@ import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.XMLReader;
 import org.xml.sax.helpers.DefaultHandler;
+import org.postgresql.geometric.PGpoint;
 
 import javax.xml.XMLConstants;
 import javax.xml.parsers.ParserConfigurationException;
@@ -20,9 +21,11 @@ public class Main {
     private static final String DB_HOST = "localhost";
     private static final String DB_NAME = "Datenmanagement_3";
     private static final String DB_USER = "postgres";
-    private static final String DB_PASSWORD = "ffo10feom";
+    private static final String DB_PASSWORD = "cat987";
 
     private static Connection connection;
+
+    public static int MAX_POST;
     public static void main(String[] args) {
         String url = "jdbc:postgresql://" + DB_HOST + "/" + DB_NAME;
 
@@ -34,6 +37,7 @@ public class Main {
             createTables();
             DblpHandler handler = parse_xml("toy_example.txt");
             to_edge_model(handler);
+            createIndexes();
 
             create_functions();
 
@@ -151,7 +155,8 @@ public class Main {
         String drop7 = "DROP TABLE IF EXISTS Edge;";
         String drop8 = "DROP TABLE IF EXISTS Node;";
         String drop9 = "DROP TABLE IF EXISTS accel;";
-        String drop10 = "DROP TABLE IF EXISTS content;";
+        String drop10 = "DROP TABLE IF EXISTS accelSingle;";
+        String drop11 = "DROP TABLE IF EXISTS content;";
 
         try (Statement stmt = connection.createStatement()) {
             stmt.executeUpdate(drop1); // Drop Edge first due to possible foreign key dependencies
@@ -164,6 +169,7 @@ public class Main {
             stmt.executeUpdate(drop8);
             stmt.executeUpdate(drop9);
             stmt.executeUpdate(drop10);
+            stmt.executeUpdate(drop11);
         }
     }
 
@@ -180,14 +186,52 @@ public class Main {
                 "post INTEGER, " +
                 "s_id VARCHAR(50), " +
                 "parent INTEGER, " +
-                "type VARCHAR(20)" +
+                "type VARCHAR(20)," +
+                "coord POINT"+
                 ");";
-        String createSQL4 = "CREATE TABLE IF NOT EXISTS content(id INTEGER PRIMARY KEY, text VARCHAR(600));";
+        String createSQL4 = "CREATE TABLE IF NOT EXISTS accelSingle(" +
+                "id INTEGER PRIMARY KEY," +
+                "post INTEGER, " +
+                "s_id VARCHAR(50), " +
+                "parent INTEGER, " +
+                "type VARCHAR(20)," +
+                "coord POINT"+
+                ");";
+        String createSQL5 = "CREATE TABLE IF NOT EXISTS content(id INTEGER PRIMARY KEY, text VARCHAR(600));";
+
         try (Statement stmt = connection.createStatement()) {
             stmt.executeUpdate(createSQL1);
             stmt.executeUpdate(createSQL2);
             stmt.executeUpdate(createSQL3);
             stmt.executeUpdate(createSQL4);
+            stmt.executeUpdate(createSQL5);
+        }
+    }
+
+    private static void createIndexes() throws SQLException {
+        String createSQL1="DROP INDEX IF EXISTS idx_node_s_id;\n" +
+                "CREATE INDEX IF NOT EXISTS idx_node_s_id ON node(s_id);";
+        String createSQL2="DROP INDEX IF EXISTS idx_node_type;\n" +
+                "CREATE INDEX IF NOT EXISTS idx_node_type ON node(type);";
+
+        String createSQL3="DROP INDEX IF EXISTS idx_edge_fromId;\n" +
+                "CREATE INDEX IF NOT EXISTS idx_edge_fromId ON edge(fromId);";
+        String createSQL4="DROP INDEX IF EXISTS idx_edge_toId;\n" +
+                "CREATE INDEX IF NOT EXISTS idx_edge_toId ON edge(toId);";
+
+        String createSQL5 = "DROP INDEX IF EXISTS accel_rtree;\n" +
+                "CREATE INDEX IF NOT EXISTS accel_rtree ON accel USING gist (coord);";
+
+        String createSQL6 = "DROP INDEX IF EXISTS accelSingle_btree;" +
+                "CREATE INDEX IF NOT EXISTS accelSingle_btree ON accelSingle USING btree (id, post);\n" +
+                "CLUSTER accelSingle USING accelSingle_btree";
+        try (Statement stmt = connection.createStatement()) {
+            stmt.executeUpdate(createSQL1);
+            stmt.executeUpdate(createSQL2);
+            stmt.executeUpdate(createSQL3);
+            stmt.executeUpdate(createSQL4);
+            stmt.executeUpdate(createSQL5);
+            stmt.executeUpdate(createSQL6);
         }
     }
 
@@ -259,7 +303,7 @@ public class Main {
                         "$$ LANGUAGE plpgsql;";
 
         String sql5="CREATE OR REPLACE FUNCTION accel(axis TEXT, node_id INTEGER)\n" +
-                "RETURNS TABLE(id INTEGER, post INTEGER, s_id VARCHAR, parent INTEGER, type VARCHAR) AS $$\n" +
+                "RETURNS TABLE(id INTEGER, post INTEGER, s_id VARCHAR, parent INTEGER, type VARCHAR, coord POINT) AS $$\n" +
                 "DECLARE\n" +
                 "    vPre INTEGER;\n" +
                 "    vPost INTEGER;\n" +
@@ -270,23 +314,27 @@ public class Main {
                 "    IF axis = 'descendants' THEN\n" +
                 "        RETURN QUERY\n" +
                 "        SELECT * FROM accel a\n" +
-                "        WHERE a.id > vPre AND a.post < vPost;\n" +
+                //"        WHERE a.id > vPre AND a.post < vPost;\n" +
+                "        WHERE a.coord <@ box(point(vPre+1, 0), point('infinity', vPost-1));\n" +
                 "\n" +
                 "    ELSIF axis = 'ancestors' THEN\n" +
                 "        RETURN QUERY\n" +
                 "        SELECT * FROM accel a\n" +
-                "        WHERE a.id < vPre AND a.post > vPost;\n" +
+                //"        WHERE a.id < vPre AND a.post > vPost;\n" +
+                "        WHERE a.coord <@ box(point(0, vPost+1), point(vPre-1, 'infinity'));\n" +
                 "\n" +
                 "    ELSIF axis = 'following_siblings' THEN\n" +
                 "        RETURN QUERY\n" +
                 "        SELECT * FROM accel a\n" +
-                "        WHERE a.id > vPre AND a.post > vPost\n" +
+                //"        WHERE a.id > vPre AND a.post > vPost\n" +
+                "        WHERE a.coord <@ box(point(vPre+1, vPost+1), point('infinity', 'infinity'))\n" +
                 "        AND a.parent = vParent;\n" +
                 "\n" +
                 "    ELSIF axis = 'preceding_siblings' THEN\n" +
                 "        RETURN QUERY\n" +
                 "        SELECT * FROM accel a\n" +
-                "        WHERE a.id < vPre AND a.post < vPost\n" +
+                //"        WHERE a.id < vPre AND a.post < vPost\n" +
+                "        WHERE a.coord <@ box(point(0, 0), point(vPre-1, vPost-1))\n" +
                 "        AND a.parent = vParent;\n" +
                 "\n" +
                 "    ELSE\n" +
@@ -305,11 +353,11 @@ public class Main {
                         "    SELECT a.id, a.parent, tp.depth + 1 FROM accel a JOIN tree_path tp ON a.parent = tp.id " +
                         ") " +
                         "SELECT MAX(depth) INTO max_depth FROM tree_path; " +
-                        "RETURN max_depth; END; $$ LANGUAGE plpgsql;";
+                        "RETURN max_depth-1; END; $$ LANGUAGE plpgsql;";
 
         String sql7 =
                         "CREATE OR REPLACE FUNCTION accel_optimized(axis TEXT, node_id INTEGER) " +
-                        "RETURNS TABLE(id INTEGER, post INTEGER, s_id VARCHAR, parent INTEGER, type VARCHAR) AS $$ " +
+                        "RETURNS TABLE(id INTEGER, post INTEGER, s_id VARCHAR, parent INTEGER, type VARCHAR, coord POINT) AS $$ " +
                         "DECLARE " +
                         "    vPre INTEGER; vPost INTEGER; vParent INTEGER; tree_height INTEGER; " +
                         "BEGIN " +
@@ -317,14 +365,22 @@ public class Main {
                         "    IF axis = 'descendants' THEN " +
                         "        SELECT get_tree_height() INTO tree_height; " +
                         "        RETURN QUERY SELECT * FROM accel a " +
-                        "        WHERE a.id > vPre AND a.id <= (vPost + tree_height) " +
-                        "          AND a.post >= (vPre - tree_height) AND a.post < vPost; " +
+                        //"        WHERE a.id > vPre AND a.id <= (vPost + tree_height) AND a.post >= (vPre - tree_height) AND a.post < vPost;" +
+                        "        WHERE a.coord <@ box(point(vPre+1, vPre - tree_height), point(vPost + tree_height, vPost-1));\n" +
                         "    ELSIF axis = 'ancestors' THEN " +
-                        "        RETURN QUERY SELECT * FROM accel a WHERE a.id < vPre AND a.post > vPost; " +
+                        "        RETURN QUERY SELECT * FROM accel a " +
+                        //"        WHERE a.id < vPre AND a.post > vPost AND a.post<"+MAX_POST+"; " +
+                        "        WHERE a.coord <@ box(point(0, vPost+1), point(vPre - 1, "+MAX_POST+"));\n" +
                         "    ELSIF axis = 'following_siblings' THEN " +
-                        "        RETURN QUERY SELECT * FROM accel a WHERE a.id > vPre AND a.post > vPost AND a.parent = vParent; " +
+                        "        RETURN QUERY SELECT * FROM accel a " +
+                        //"        WHERE a.id > vPre AND a.id<"+MAX_POST+" AND a.post > vPost AND a.post<"+MAX_POST+
+                        "        WHERE a.coord <@ box(point(vPre+1, vPost+1), point("+MAX_POST+", "+(MAX_POST-1)+"))\n" +
+                        "        AND a.parent = vParent; " +
                         "    ELSIF axis = 'preceding_siblings' THEN " +
-                        "        RETURN QUERY SELECT * FROM accel a WHERE a.id < vPre AND a.post < vPost AND a.parent = vParent; " +
+                        "        RETURN QUERY SELECT * FROM accel a " +
+                        //"        WHERE a.id>=1 AND a.id < vPre AND a.post < vPost " +
+                        "        WHERE a.coord <@ box(point(1, 0), point(vPre-1, vPost-1))\n" +
+                        "        AND a.parent = vParent; "+
                         "    ELSE RAISE EXCEPTION 'Unbekannte Achse: %', axis; END IF; " +
                         "END; $$ LANGUAGE plpgsql;";
 
@@ -334,11 +390,12 @@ public class Main {
                         "    p_node_id INTEGER\n" +
                         ")\n" +
                         "RETURNS TABLE(\n" +
-                        "    out_id INTEGER, \n" +
-                        "    out_post INTEGER,\n" +
-                        "    out_s_id VARCHAR,\n" +
-                        "    out_parent INTEGER,\n" +
-                        "    out_type VARCHAR\n" +
+                        "    id INTEGER, \n" +
+                        "    post INTEGER,\n" +
+                        "    s_id VARCHAR,\n" +
+                        "    parent INTEGER,\n" +
+                        "    type VARCHAR,\n" +
+                        "    coord POINT\n" +
                         ") AS $$\n" +
                         "DECLARE\n" +
                         "    v_id INTEGER;\n" +
@@ -346,39 +403,24 @@ public class Main {
                         "    v_parent INTEGER;\n" +
                         "BEGIN\n" +
                         "    SELECT a.id, a.post, a.parent INTO v_id, v_post, v_parent \n" +
-                        "    FROM accel a \n" +
+                        "    FROM accelSingle a \n" +
                         "    WHERE a.id = p_node_id;\n" +
                         "    \n" +
                         "    IF p_axis = 'descendants' THEN\n" +
                         "        RETURN QUERY\n" +
                         "        SELECT \n" +
-                        "            a.id AS out_id,\n" +
-                        "            a.post AS out_post,\n" +
-                        "            a.s_id AS out_s_id,\n" +
-                        "            a.parent AS out_parent,\n" +
-                        "            a.type AS out_type\n" +
-                        "        FROM accel a\n" +
+                        "            a.id AS id,\n" +
+                        "            a.post AS post,\n" +
+                        "            a.s_id AS s_id,\n" +
+                        "            a.parent AS parent,\n" +
+                        "            a.type AS type,\n" +
+                        "            a.coord AS coord\n" +
+                        "        FROM accelSingle a\n" +
                         "        WHERE \n" +
-                        "            a.id > v_id AND\n" +
-                        "            a.id < (SELECT MIN(a2.id) FROM accel a2 WHERE a2.id > v_id AND a2.post > v_post)\n" +
-                        "        ORDER BY a.id;\n" +
-                        "    \n" +
-                        "    ELSIF p_axis = 'ancestors' THEN\n" +
-                        "        RETURN QUERY\n" +
-                        "        SELECT \n" +
-                        "            a.id AS out_id,\n" +
-                        "            a.post AS out_post,\n" +
-                        "            a.s_id AS out_s_id,\n" +
-                        "            a.parent AS out_parent,\n" +
-                        "            a.type AS out_type\n" +
-                        "        FROM accel a\n" +
-                        "        WHERE \n" +
-                        "            a.post > v_post AND\n" +
-                        "            a.id < v_id\n" +
-                        "        ORDER BY a.post DESC;\n" +
+                        "            a.id > v_id AND a.id < v_post AND a.post > v_id AND a.post < v_post;\n" +
                         "    \n" +
                         "    ELSE\n" +
-                        "        RAISE EXCEPTION 'Unbekannte Achse: %', p_axis;\n" +
+                        "        RAISE EXCEPTION 'Nur descendants Achse ist erlaubt: %', p_axis;\n" +
                         "    END IF;\n" +
                         "END;\n" +
                         "$$ LANGUAGE plpgsql;";
@@ -423,6 +465,28 @@ public class Main {
             )) AS is_correct
         """;
 
+        String testFollowingSiblings = """
+SELECT 
+    (SELECT COUNT(*) FROM accel('following_siblings', 3)) AS original_count,
+    (SELECT COUNT(*) FROM accel_optimized('following_siblings', 3)) AS optimized_count,
+    (SELECT NOT EXISTS (
+        (SELECT id FROM accel('following_siblings', 3) EXCEPT SELECT id FROM accel_optimized('following_siblings', 3))
+        UNION
+        (SELECT id FROM accel_optimized('following_siblings', 3) EXCEPT SELECT id FROM accel('following_siblings', 3))
+    )) AS is_correct
+""";
+
+        String testPrecedingSiblings = """
+SELECT 
+    (SELECT COUNT(*) FROM accel('preceding_siblings', 18)) AS original_count,
+    (SELECT COUNT(*) FROM accel_optimized('preceding_siblings', 18)) AS optimized_count,
+    (SELECT NOT EXISTS (
+        (SELECT id FROM accel('preceding_siblings', 18) EXCEPT SELECT id FROM accel_optimized('preceding_siblings', 18))
+        UNION
+        (SELECT id FROM accel_optimized('preceding_siblings', 18) EXCEPT SELECT id FROM accel('preceding_siblings', 18))
+    )) AS is_correct
+""";
+
         try (Statement stmt = connection.createStatement()) {
             // Test descendants
             ResultSet rs = stmt.executeQuery(testDescendants);
@@ -441,6 +505,20 @@ public class Main {
                 System.out.println("Optimierte Knoten: " + rs.getInt("optimized_count"));
                 System.out.println("Ergebnisse identisch? " + rs.getBoolean("is_correct"));
             }
+            rs = stmt.executeQuery(testFollowingSiblings);
+            if (rs.next()) {
+                System.out.println("Test für following siblings (Knoten 3):");
+                System.out.println("Originale Knoten: " + rs.getInt("original_count"));
+                System.out.println("Optimierte Knoten: " + rs.getInt("optimized_count"));
+                System.out.println("Ergebnisse identisch? " + rs.getBoolean("is_correct"));
+            }
+            rs = stmt.executeQuery(testPrecedingSiblings);
+            if (rs.next()) {
+                System.out.println("Test für preceding siblings (Knoten 18):");
+                System.out.println("Originale Knoten: " + rs.getInt("original_count"));
+                System.out.println("Optimierte Knoten: " + rs.getInt("optimized_count"));
+                System.out.println("Ergebnisse identisch? " + rs.getBoolean("is_correct"));
+            }
         }
     }
 
@@ -451,28 +529,23 @@ public class Main {
         // Test für descendants (Knoten-ID 2)
         String testDescendants = """
         SELECT 
-            (SELECT COUNT(*) FROM accel_optimized('descendants', 2)) = 
-            (SELECT COUNT(*) FROM accel_single_axis_ff30('descendants', 2)) AS is_correct
-        """;
-
-        // Test für ancestors (Knoten-ID 4)
-        String testAncestors = """
-        SELECT 
-            (SELECT COUNT(*) FROM accel_optimized('ancestors', 4)) = 
-            (SELECT COUNT(*) FROM accel_single_axis_ff30('ancestors', 4)) AS is_correct
+            (SELECT COUNT(*) FROM accel('descendants', 2)) AS original_count,
+            (SELECT COUNT(*) FROM accel_single_axis_ff30('descendants', 2)) AS optimized_count,
+                (SELECT NOT EXISTS (
+        (SELECT s_id FROM accel('descendants', 2) EXCEPT SELECT s_id FROM accel_single_axis_ff30('descendants', 2))
+        UNION
+        (SELECT s_id FROM accel_single_axis_ff30('descendants', 2) EXCEPT SELECT s_id FROM accel('descendants', 2))
+    )) AS is_correct
         """;
 
         try (Statement stmt = connection.createStatement()) {
             // Test descendants
             ResultSet rs = stmt.executeQuery(testDescendants);
             if (rs.next()) {
-                System.out.println("Single-Axis (descendants) korrekt? " + rs.getBoolean("is_correct"));
-            }
-
-            // Test ancestors
-            rs = stmt.executeQuery(testAncestors);
-            if (rs.next()) {
-                System.out.println("Single-Axis (ancestors) korrekt? " + rs.getBoolean("is_correct"));
+                System.out.println("Test für descendants (Knoten 2):");
+                System.out.println("Originale Knoten: " + rs.getInt("original_count"));
+                System.out.println("Optimierte Knoten: " + rs.getInt("optimized_count"));
+                System.out.println("Ergebnisse identisch? " + rs.getBoolean("is_correct"));
             }
         }
     }
@@ -485,6 +558,7 @@ public class Main {
 
         assignIdsDFS_insert(rootNode, new int[]{0}, xmlBuilder);
         assign_postorder_insert(rootNode, new int[]{0});
+        assign_pre_post_single_axis_insert(rootNode, new int[]{0});
 
         xmlBuilder.append("\b\b\b</bib>");
         //System.out.println(xmlBuilder.toString()); // to prove correctness of parsing (after the structure change)
@@ -540,10 +614,25 @@ public class Main {
         }
 
         node.post = counter[0]++;
+        MAX_POST=counter[0];
         insertIntoAccel(node);
         insertIntoContent(node);
 
         if (node.parent == null) return;
+    }
+
+    private static void assign_pre_post_single_axis_insert(Node node, int[] counter) throws SQLException {
+        node.new_id = counter[0]++;
+
+        if (node.children != null) {
+            for (Node child : node.children) {
+                assign_pre_post_single_axis_insert(child, counter);
+            }
+        }
+
+        node.new_post = counter[0]++;
+
+        insertIntoAccelSingle(node);
     }
 
     private static void insertNodeIntoDatabase(Node node) throws SQLException {
@@ -569,7 +658,7 @@ public class Main {
     }
 
     private static void insertIntoAccel(Node node) throws SQLException {
-        String sql="INSERT INTO accel (id, post, s_id, parent, type) VALUES (?, ?, ?, ?, ?)";
+        String sql="INSERT INTO accel (id, post, s_id, parent, type, coord) VALUES (?, ?, ?, ?, ?, ?)";
 
         try (PreparedStatement stmt = connection.prepareStatement(sql)) {
             stmt.setInt(1, node.id);
@@ -580,6 +669,26 @@ public class Main {
             else
                 stmt.setInt(4, node.parent.id);
             stmt.setString(5, node.type);
+            PGpoint point = new PGpoint(node.id, node.post);
+            stmt.setObject(6, point);
+            stmt.executeUpdate();
+        }
+    }
+
+    private static void insertIntoAccelSingle(Node node) throws SQLException {
+        String sql_single="INSERT INTO accelSingle (id, post, s_id, parent, type, coord) VALUES (?, ?, ?, ?, ?, ?)";
+
+        try (PreparedStatement stmt = connection.prepareStatement(sql_single)) {
+            stmt.setInt(1, node.new_id);
+            stmt.setInt(2, node.new_post);
+            stmt.setString(3, node.s_id);
+            if(node.parent==null) // bib node does not have a parent
+                stmt.setNull(4, java.sql.Types.INTEGER);
+            else
+                stmt.setInt(4, node.parent.new_id);
+            stmt.setString(5, node.type);
+            PGpoint point = new PGpoint(node.new_id, node.new_post);
+            stmt.setObject(6, point);
             stmt.executeUpdate();
         }
     }

@@ -3,7 +3,7 @@ package org.Aufgabe3;
 import java.util.ArrayList;
 
 public class Node {
-    protected int id, post;
+    protected int id, post, new_id, new_post;
     protected String s_id;
     protected String type;
     protected String content;
