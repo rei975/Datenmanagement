@@ -1,5 +1,6 @@
 package org.Aufgabe3;
 
+import org.Aufgabe2.TimedMatrixResult;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.XMLReader;
@@ -73,6 +74,15 @@ public class Main {
 
             // Phase 3.2
             test_ff30();
+
+            //Phase 3 benchmark
+
+            // create the files with more venues (include the names in file_names array in benchmark() method!)
+            //parse_xml_dblp(new String[]{"pvldb","vldb","pacmmod","sigmod","icde","iclr","cvpr"}, "my_small_bib2.xml");
+            //parse_xml_dblp(new String[]{"pvldb","vldb","pacmmod","sigmod","icde", "kse","trec","geoinfo","sacmat","data","dbsk","qomex","sigkdd","ejasp","dud","jserd","ida","di","fams","fcsc","fcomp","nips","cvpr","mm","miccai"}, "my_small_bib4.xml");
+            //parse_xml_dblp(new String[]{"pvldb","vldb","pacmmod","sigmod","icde"}, "my_small_bib8.xml");
+            benchmark();
+
 
         } catch (SQLException e) {
             e.printStackTrace();
@@ -191,7 +201,8 @@ public class Main {
                 ");";
         String createSQL4 = "CREATE TABLE IF NOT EXISTS accelSingle(" +
                 "id INTEGER PRIMARY KEY," +
-                "post INTEGER, " +
+                "new_id INTEGER," +
+                "new_post INTEGER, " +
                 "s_id VARCHAR(50), " +
                 "parent INTEGER, " +
                 "type VARCHAR(20)," +
@@ -223,7 +234,7 @@ public class Main {
                 "CREATE INDEX IF NOT EXISTS accel_rtree ON accel USING gist (coord);";
 
         String createSQL6 = "DROP INDEX IF EXISTS accelSingle_btree;" +
-                "CREATE INDEX IF NOT EXISTS accelSingle_btree ON accelSingle USING btree (id, post);\n" +
+                "CREATE INDEX IF NOT EXISTS accelSingle_btree ON accelSingle USING btree (new_id, new_post);\n" +
                 "CLUSTER accelSingle USING accelSingle_btree";
         try (Statement stmt = connection.createStatement()) {
             stmt.executeUpdate(createSQL1);
@@ -391,7 +402,8 @@ public class Main {
                         ")\n" +
                         "RETURNS TABLE(\n" +
                         "    id INTEGER, \n" +
-                        "    post INTEGER,\n" +
+                        "    new_id INTEGER, \n" +
+                        "    new_post INTEGER,\n" +
                         "    s_id VARCHAR,\n" +
                         "    parent INTEGER,\n" +
                         "    type VARCHAR,\n" +
@@ -402,7 +414,7 @@ public class Main {
                         "    v_post INTEGER;\n" +
                         "    v_parent INTEGER;\n" +
                         "BEGIN\n" +
-                        "    SELECT a.id, a.post, a.parent INTO v_id, v_post, v_parent \n" +
+                        "    SELECT a.new_id, a.new_post, a.parent INTO v_id, v_post, v_parent \n" +
                         "    FROM accelSingle a \n" +
                         "    WHERE a.id = p_node_id;\n" +
                         "    \n" +
@@ -410,14 +422,15 @@ public class Main {
                         "        RETURN QUERY\n" +
                         "        SELECT \n" +
                         "            a.id AS id,\n" +
-                        "            a.post AS post,\n" +
+                        "            a.new_id AS new_id,\n" +
+                        "            a.new_post AS new_post,\n" +
                         "            a.s_id AS s_id,\n" +
                         "            a.parent AS parent,\n" +
                         "            a.type AS type,\n" +
                         "            a.coord AS coord\n" +
                         "        FROM accelSingle a\n" +
                         "        WHERE \n" +
-                        "            a.id > v_id AND a.id < v_post AND a.post > v_id AND a.post < v_post;\n" +
+                        "            a.new_id > v_id AND a.new_id < v_post AND a.new_post > v_id AND a.new_post < v_post;\n" +
                         "    \n" +
                         "    ELSE\n" +
                         "        RAISE EXCEPTION 'Nur descendants Achse ist erlaubt: %', p_axis;\n" +
@@ -676,19 +689,20 @@ SELECT
     }
 
     private static void insertIntoAccelSingle(Node node) throws SQLException {
-        String sql_single="INSERT INTO accelSingle (id, post, s_id, parent, type, coord) VALUES (?, ?, ?, ?, ?, ?)";
+        String sql_single="INSERT INTO accelSingle (id, new_id, new_post, s_id, parent, type, coord) VALUES (?, ?, ?, ?, ?, ?, ?)";
 
         try (PreparedStatement stmt = connection.prepareStatement(sql_single)) {
-            stmt.setInt(1, node.new_id);
-            stmt.setInt(2, node.new_post);
-            stmt.setString(3, node.s_id);
+            stmt.setInt(1, node.id);
+            stmt.setInt(2, node.new_id);
+            stmt.setInt(3, node.new_post);
+            stmt.setString(4, node.s_id);
             if(node.parent==null) // bib node does not have a parent
-                stmt.setNull(4, java.sql.Types.INTEGER);
+                stmt.setNull(5, java.sql.Types.INTEGER);
             else
-                stmt.setInt(4, node.parent.new_id);
-            stmt.setString(5, node.type);
+                stmt.setInt(5, node.parent.new_id);
+            stmt.setString(6, node.type);
             PGpoint point = new PGpoint(node.new_id, node.new_post);
-            stmt.setObject(6, point);
+            stmt.setObject(7, point);
             stmt.executeUpdate();
         }
     }
@@ -918,4 +932,241 @@ SELECT
         return ancestors_same && descendants_same && followings_same && precedings_same;
     }
 
+    private static int get_random_article_id() throws SQLException {
+        String selectSql = "SELECT id FROM node WHERE type = 'article' ORDER BY random() LIMIT 1";
+
+        try (
+                Statement selectStmt = connection.createStatement();
+                ResultSet rs = selectStmt.executeQuery(selectSql)
+        ) {
+            if (rs.next()) {
+                int articleId = rs.getInt("id");
+                return articleId;
+            } else {
+                throw new SQLException("No article found in node table.");
+            }
+        }
+    }
+
+    private static int get_random_year_id() throws SQLException {
+        String selectSql = "SELECT id FROM node WHERE type = 'year' AND content IS NULL ORDER BY random() LIMIT 1";
+
+        try (
+                Statement selectStmt = connection.createStatement();
+                ResultSet rs = selectStmt.executeQuery(selectSql)
+        ) {
+            if (rs.next()) {
+                int yearId = rs.getInt("id");
+                return yearId;
+            } else {
+                throw new SQLException("No year found in node table.");
+            }
+        }
+    }
+
+    private static void benchmark() throws SQLException{
+        String[] file_names={"my_small_bib.xml"};
+        int ITERATIONS=50;
+
+        String filePath_results = "benchmark_resultsPh3.csv";
+        try (FileWriter writer = new FileWriter(filePath_results)) {
+            writer.append("fileSize,avg_time_edge_ancestors,avg_time_xpath_ancestors,avg_time_xpath_window_ancestors,avg_time_edge_descendants,avg_time_xpath_descendants,avg_time_xpath_window_descendants,avg_time_onexpath_descendants,avg_time_edge_siblings,avg_time_xpath_siblings,avg_time_xpath_window_siblings\n");
+            System.out.println("Writing results to csv file...");
+
+            for(String file_name:file_names){
+                // parse the file to construct the tree structure
+                dropTables();
+                createTables();
+                DblpHandler handler=parse_xml("my_small_bib/"+file_name);
+                to_edge_model(handler);
+                createIndexes();
+
+                long avg_time_edge_ancestors=0;
+                long avg_time_xpath_ancestors=0;
+                long avg_time_xpath_window_ancestors=0;
+
+                long avg_time_edge_descendants=0;
+                long avg_time_xpath_descendants=0;
+                long avg_time_xpath_window_descendants=0;
+                long avg_time_onexpath_descendants=0;
+
+                long avg_time_edge_siblings=0;
+                long avg_time_xpath_siblings=0;
+                long avg_time_xpath_window_siblings=0;
+
+                for(int i=1;i<=ITERATIONS;i++){
+                    int random_article_id=get_random_article_id();
+                    int random_year_id=get_random_year_id();
+
+                    avg_time_edge_ancestors+=execute_function_edge(random_article_id, "ancestors");
+                    avg_time_xpath_ancestors+=execute_function_xpath(random_article_id,"ancestors");
+                    avg_time_xpath_window_ancestors+=execute_function_xpath_smaller_window(random_article_id, "ancestors");
+
+                    avg_time_edge_descendants+=execute_function_edge(random_year_id, "descendants");
+                    avg_time_xpath_descendants+=execute_function_xpath(random_year_id, "descendants");
+                    avg_time_xpath_window_descendants+=execute_function_xpath_smaller_window(random_year_id, "descendants");
+                    avg_time_onexpath_descendants+=execute_function_onexpath(random_year_id, "descendants");
+
+                    Random random = new Random();
+                    double number = random.nextDouble();
+                    String decided_sibling_axis;
+                    if (number > 0.5) {
+                        decided_sibling_axis="following_siblings";
+                    } else {
+                        decided_sibling_axis="preceding_siblings";
+                    }
+
+                    avg_time_edge_siblings+=execute_function_edge(random_article_id, decided_sibling_axis);
+                    avg_time_xpath_siblings+=execute_function_xpath(random_article_id, decided_sibling_axis);
+                    avg_time_xpath_window_siblings+=execute_function_xpath_smaller_window(random_article_id, decided_sibling_axis);
+
+                }
+
+                avg_time_edge_ancestors= (avg_time_edge_ancestors/ITERATIONS);
+                avg_time_xpath_ancestors=avg_time_xpath_ancestors/ITERATIONS;
+                avg_time_xpath_window_ancestors=avg_time_xpath_window_ancestors/ITERATIONS;
+
+                avg_time_edge_descendants=avg_time_edge_descendants/ITERATIONS;
+                avg_time_xpath_descendants=avg_time_xpath_descendants/ITERATIONS;
+                avg_time_xpath_window_descendants=avg_time_xpath_window_descendants/ITERATIONS;
+                avg_time_onexpath_descendants=avg_time_onexpath_descendants/ITERATIONS;
+
+                avg_time_edge_siblings=avg_time_edge_siblings/ITERATIONS;
+                avg_time_xpath_siblings=avg_time_xpath_siblings/ITERATIONS;
+                avg_time_xpath_window_siblings=avg_time_xpath_window_siblings/ITERATIONS;
+
+                // /1_000_000.0 in milliseconds
+                writer.append(String.format("%s,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f,%.3f\n",getFileSize(file_name),(double)avg_time_edge_ancestors/1_000_000.0,(double)avg_time_xpath_ancestors/1_000_000.0,(double)avg_time_xpath_window_ancestors/1_000_000.0,(double)avg_time_edge_descendants/1_000_000.0,(double)avg_time_xpath_descendants/1_000_000.0,(double)avg_time_xpath_window_descendants/1_000_000.0,(double)avg_time_onexpath_descendants/1_000_000.0,(double)avg_time_edge_siblings/1_000_000.0,(double)avg_time_xpath_siblings/1_000_000.0,(double)avg_time_xpath_window_siblings/1_000_000.0));
+            }
+
+            System.out.println("CSV file written successfully!");
+        }catch (IOException e) {
+            e.printStackTrace();
+        }
+    }
+
+    private static long execute_function_edge(int node_id, String axis) throws SQLException {
+        String query = null;
+
+        switch (axis) {
+            case "descendants":
+                query = "SELECT * FROM get_descendants(" + node_id + ")";
+                break;
+            case "ancestors":
+                query = "SELECT * FROM get_ancestors(" + node_id + ")";
+                break;
+            case "following_siblings":
+                query = "SELECT * FROM get_following_siblings(" + node_id + ")";
+                break;
+            case "preceding_siblings":
+                query = "SELECT * FROM get_preceding_siblings(" + node_id + ")";
+                break;
+            default:
+                System.out.println("Unknown axis: " + axis);
+                return -1;
+        }
+
+        Statement stmt = connection.createStatement();
+        long startTime = System.nanoTime();
+        stmt.executeQuery(query);
+        long endTime = System.nanoTime();
+
+        return endTime - startTime;
+    }
+
+    private static long execute_function_xpath(int node_id, String axis) throws SQLException {
+        String query = null;
+
+        switch (axis) {
+            case "descendants":
+                query = "SELECT * FROM accel(\'descendants\'," + node_id + ")";
+                break;
+            case "ancestors":
+                query = "SELECT * FROM accel(\'ancestors\'," + node_id + ")";
+                break;
+            case "following_siblings":
+                query = "SELECT * FROM accel(\'following_siblings\'," + node_id + ")";
+                break;
+            case "preceding_siblings":
+                query = "SELECT * FROM accel(\'preceding_siblings\'," + node_id + ")";
+                break;
+            default:
+                System.out.println("Unknown axis: " + axis);
+                return -1;
+        }
+
+        Statement stmt = connection.createStatement();
+        long startTime = System.nanoTime();
+        stmt.executeQuery(query);
+        long endTime = System.nanoTime();
+
+        return endTime - startTime;
+    }
+
+    private static long execute_function_xpath_smaller_window(int node_id, String axis) throws SQLException {
+        String query = null;
+
+        switch (axis) {
+            case "descendants":
+                query = "SELECT * FROM accel_optimized(\'descendants\'," + node_id + ")";
+                break;
+            case "ancestors":
+                query = "SELECT * FROM accel_optimized(\'ancestors\'," + node_id + ")";
+                break;
+            case "following_siblings":
+                query = "SELECT * FROM accel_optimized(\'following_siblings\'," + node_id + ")";
+                break;
+            case "preceding_siblings":
+                query = "SELECT * FROM accel_optimized(\'preceding_siblings\'," + node_id + ")";
+                break;
+            default:
+                System.out.println("Unknown axis: " + axis);
+                return -1;
+        }
+
+        Statement stmt = connection.createStatement();
+        long startTime = System.nanoTime();
+        stmt.executeQuery(query);
+        long endTime = System.nanoTime();
+
+        return endTime - startTime;
+    }
+
+    private static long execute_function_onexpath(int node_id, String axis) throws SQLException {
+        String query = null;
+
+        switch (axis) {
+            case "descendants":
+                query = "SELECT * FROM accel_single_axis_ff30(\'descendants\'," + node_id + ")";
+                break;
+            default:
+                System.out.println("Only support for descendants: " + axis);
+                return -1;
+        }
+
+        Statement stmt = connection.createStatement();
+        long startTime = System.nanoTime();
+        stmt.executeQuery(query);
+        long endTime = System.nanoTime();
+
+        return endTime - startTime;
+    }
+
+    private static String getFileSize(String fileName) { //in MB
+        switch (fileName) {
+            case "my_small_bib.xml" -> {
+                return "16.667";
+            }
+            case "my_small_bib2.xml" -> {  //2x
+                return "33.334";
+            }
+            case "my_small_bib4.xml" -> {  //4x
+                return "66.668";
+            }
+            case "my_small_bib8.xml" -> {  //8x
+                return "133.336";
+            }
+            default -> throw new IllegalArgumentException("Not a valid file name: " + fileName);
+        }
+    }
 }

@@ -1,0 +1,2 @@
+fileSize,avg_time_edge_ancestors,avg_time_xpath_ancestors,avg_time_xpath_window_ancestors,avg_time_edge_descendants,avg_time_xpath_descendants,avg_time_xpath_window_descendants,avg_time_onexpath_descendants,avg_time_edge_siblings,avg_time_xpath_siblings,avg_time_xpath_window_siblings
+16.667,0.892,30.524,46.600,27.461,23.386,617.748,3.466,1.022,31.298
