@@ -1,6 +1,7 @@
 package org.Aufgabe3;
 
 import org.Aufgabe2.TimedMatrixResult;
+import org.xml.sax.Attributes;
 import org.xml.sax.InputSource;
 import org.xml.sax.SAXException;
 import org.xml.sax.XMLReader;
@@ -34,7 +35,7 @@ public class Main {
             connection = conn;
 
             // Phase 1
-            dropTables();
+            /*dropTables();
             createTables();
             DblpHandler handler = parse_xml("toy_example.txt");
             to_edge_model(handler);
@@ -51,13 +52,13 @@ public class Main {
             //createViewPreceding("SchmittKAMM23");
 
             System.out.println("Is the axis calculation of accel correct? "+correctness_accel());
-
+*/
             // ----------------------------------------------------------------------------------------
 /*
             // Phase 2
 
             // create the file my_small_bib.xml
-            //parse_xml_dblp(new String[]{"pvldb","vldb","pacmmod","sigmod","icde"}, "my_small_bib.xml");
+            parse_xml_dblp(new String[]{"vldb", "sigmod"}, "my_small_bib.xml");
             System.out.println("Are all publications of toy_example in my_small_bib.xml? "+are_toy_example_publications_inside());
 
             // parse my_small_bib.xml to construct the tree structure
@@ -69,6 +70,11 @@ public class Main {
             create_view_nikolaus();
 
 */
+            dropTables();
+            createTables();
+            create_functions();
+
+
             // Phase 3.1 direkt nach correctness_accel()
             test_fenster_optimierung();
 
@@ -76,18 +82,58 @@ public class Main {
             test_ff30();
 
             //Phase 3 benchmark
-
+            String[] Venues = new String[]{"pvldb","vldb","pacmmod", "sigmod","icde", "kse","trec","geoinfo","sacmat","data","dbsk","qomex","sigkdd","ejasp","dud","jserd","ida","di","fams","fcsc","fcomp","nips","cvpr","mm","miccai"};
             // create the files with more venues (include the names in file_names array in benchmark() method!)
-            //parse_xml_dblp(new String[]{"pvldb","vldb","pacmmod","sigmod","icde","iclr","cvpr"}, "my_small_bib2.xml");
-            //parse_xml_dblp(new String[]{"pvldb","vldb","pacmmod","sigmod","icde", "kse","trec","geoinfo","sacmat","data","dbsk","qomex","sigkdd","ejasp","dud","jserd","ida","di","fams","fcsc","fcomp","nips","cvpr","mm","miccai"}, "my_small_bib4.xml");
-            //parse_xml_dblp(new String[]{"pvldb","vldb","pacmmod","sigmod","icde"}, "my_small_bib8.xml");
-            benchmark();
+            //parse_xml_dblp(new String[]{"pvldb","pacmmod", "icde","iclr","cvpr", "trec"}, "my_small_bib2.xml");
+            //parse_xml_dblp(new String[]{"pacmmod","icde", "kse","trec","geoinfo","sacmat","data","dbsk","qomex","sigkdd","ejasp","dud","jserd","ida","di","fams","fcomp","nips","cvpr","mm","miccai"}, "my_small_bib4.xml");
+            parse_xml_dblp(new String[]{"pvldb","vldb","pacmmod","sigmod","icde", "kse","trec","geoinfo","sacmat","data","dbsk","qomex","sigkdd","ejasp","dud","jserd","ida","di","fams","fcsc","fcomp","nips","cvpr","mm","miccai", "euroweb", "tapd", "transai", "ijissc", "ceemas", "fasec", "actaip", "knowledge", "bildmed", "IEEEcit", "ijsose", "pvg", "consensusday", "focs", "cikm", "edbt", "icdm", "tkde", "tods", "dawak", "mdm", "semweb", "kdd", "sdm", "pdis", "semantics", "snam", "pods", "dbtest", "fuzzy", "icacs", "acsw", "smc", "dcc", "icist", "recsys", "vlsid", "icjnn", "adc", "btw", "iccci"}, "my_small_bib8.xml");
+            /*for(int i = 0; i < Venues.length; i++) {
+                String[] Venues_name = new String[]{Venues[i]};
+                parse_xml_dblp(Venues_name, Venues[i] + ".xml");
+            }*/
+
+            //benchmark();
 
 
         } catch (SQLException e) {
             e.printStackTrace();
         }
         System.out.println("Data loaded!");
+    }
+
+    public static Set<String> countVenues(String xmlPath) {
+        Set<String> venues = new HashSet<>();
+        try {
+            SAXParserFactory factory = SAXParserFactory.newInstance();
+            factory.setFeature("http://xml.org/sax/features/namespaces", false);
+            factory.setFeature("http://xml.org/sax/features/validation", false);
+            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-dtd-grammar", false);
+            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
+
+            SAXParser saxParser = factory.newSAXParser();
+
+            DefaultHandler handler = new DefaultHandler() {
+                @Override
+                public void startElement(String uri, String localName, String qName, Attributes attributes) {
+                    String key = attributes.getValue("key");
+                    if (key != null) {
+                        String[] parts = key.split("/");
+                        if (parts.length >= 2) {
+                            venues.add(parts[1]); // z.B. sigmod, vldb, etc.
+                        }
+                    }
+                }
+            };
+
+            InputStream inputStream = new FileInputStream(xmlPath);
+            saxParser.parse(inputStream, handler);
+
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+
+        System.out.println("Anzahl verschiedener Venues: " + venues.size());
+        return venues;
     }
 
     public static DblpHandler parse_xml(String fileName){
@@ -968,7 +1014,7 @@ SELECT
         String[] file_names={"my_small_bib.xml"};
         int ITERATIONS=50;
 
-        String filePath_results = "benchmark_resultsPh3.csv";
+        String filePath_results = "benchmark_resultsPh4.csv";
         try (FileWriter writer = new FileWriter(filePath_results)) {
             writer.append("fileSize,avg_time_edge_ancestors,avg_time_xpath_ancestors,avg_time_xpath_window_ancestors,avg_time_edge_descendants,avg_time_xpath_descendants,avg_time_xpath_window_descendants,avg_time_onexpath_descendants,avg_time_edge_siblings,avg_time_xpath_siblings,avg_time_xpath_window_siblings\n");
             System.out.println("Writing results to csv file...");
@@ -977,6 +1023,7 @@ SELECT
                 // parse the file to construct the tree structure
                 dropTables();
                 createTables();
+
                 DblpHandler handler=parse_xml("my_small_bib/"+file_name);
                 to_edge_model(handler);
                 createIndexes();

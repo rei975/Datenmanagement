@@ -125,6 +125,7 @@ public class Main {
         }
     }
 
+
     // phase1/point 3
     // toy example
     public static double[][] generateToyMatrix (int rows, int columns) {
@@ -298,7 +299,7 @@ public class Main {
 
     private static void benchmark(Connection conn) throws SQLException{
         double[] sparsities={0.1, 0.4, 0.7, 0.9};
-        int[] sizes=new int[8]; // between 2^3 and 2^10 are 8 values
+        int[] sizes=new int[9]; // between 2^3 and 2^10 are 8 values
 
         int i=0;
         while(i<sizes.length){
@@ -327,7 +328,7 @@ public class Main {
                     long time_approach1=approach1.timeNano;
                     TimedMatrixResult approach2=multiply_approach2(conn, "A2", "B2");
                     long time_approach2=approach2.timeNano;
-
+                    System.out.println("In progress with sparcity: " + sparsity + " and size: " + l);
                     writer.append(String.format("%d,%.1f,%d,%d,%d\n",l,sparsity,time_approach0/1000,time_approach1/1000,time_approach2/1000)); // in microsec
                 }
             }
