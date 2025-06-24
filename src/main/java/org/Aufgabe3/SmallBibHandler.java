@@ -94,8 +94,8 @@ public class SmallBibHandler extends DefaultHandler {
     private String escapeXml(String input) {
         return input.replace("&", "&amp;")
                 .replace("\"", "&quot;")
-                .replace("'", "&apos;");
-                //.replace("<", "&lt;")
-                //.replace(">", "&gt;");
+                .replace("'", "&apos;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;");
     }
 }

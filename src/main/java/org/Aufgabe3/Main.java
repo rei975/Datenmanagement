@@ -35,7 +35,7 @@ public class Main {
             connection = conn;
 
             // Phase 1
-            /*dropTables();
+            dropTables();
             createTables();
             DblpHandler handler = parse_xml("toy_example.txt");
             to_edge_model(handler);
@@ -52,9 +52,10 @@ public class Main {
             //createViewPreceding("SchmittKAMM23");
 
             System.out.println("Is the axis calculation of accel correct? "+correctness_accel());
-*/
+
             // ----------------------------------------------------------------------------------------
-/*
+
+            /*
             // Phase 2
 
             // create the file my_small_bib.xml
@@ -68,13 +69,7 @@ public class Main {
             to_edge_model(handler1);
 
             create_view_nikolaus();
-
-*/
-            dropTables();
-            createTables();
-            create_functions();
-
-
+            */
             // Phase 3.1 direkt nach correctness_accel()
             test_fenster_optimierung();
 
@@ -82,17 +77,13 @@ public class Main {
             test_ff30();
 
             //Phase 3 benchmark
-            String[] Venues = new String[]{"pvldb","vldb","pacmmod", "sigmod","icde", "kse","trec","geoinfo","sacmat","data","dbsk","qomex","sigkdd","ejasp","dud","jserd","ida","di","fams","fcsc","fcomp","nips","cvpr","mm","miccai"};
             // create the files with more venues (include the names in file_names array in benchmark() method!)
             //parse_xml_dblp(new String[]{"pvldb","pacmmod", "icde","iclr","cvpr", "trec"}, "my_small_bib2.xml");
             //parse_xml_dblp(new String[]{"pacmmod","icde", "kse","trec","geoinfo","sacmat","data","dbsk","qomex","sigkdd","ejasp","dud","jserd","ida","di","fams","fcomp","nips","cvpr","mm","miccai"}, "my_small_bib4.xml");
-            parse_xml_dblp(new String[]{"pvldb","vldb","pacmmod","sigmod","icde", "kse","trec","geoinfo","sacmat","data","dbsk","qomex","sigkdd","ejasp","dud","jserd","ida","di","fams","fcsc","fcomp","nips","cvpr","mm","miccai", "euroweb", "tapd", "transai", "ijissc", "ceemas", "fasec", "actaip", "knowledge", "bildmed", "IEEEcit", "ijsose", "pvg", "consensusday", "focs", "cikm", "edbt", "icdm", "tkde", "tods", "dawak", "mdm", "semweb", "kdd", "sdm", "pdis", "semantics", "snam", "pods", "dbtest", "fuzzy", "icacs", "acsw", "smc", "dcc", "icist", "recsys", "vlsid", "icjnn", "adc", "btw", "iccci"}, "my_small_bib8.xml");
-            /*for(int i = 0; i < Venues.length; i++) {
-                String[] Venues_name = new String[]{Venues[i]};
-                parse_xml_dblp(Venues_name, Venues[i] + ".xml");
-            }*/
+            //parse_xml_dblp(new String[]{"pvldb","vldb","pacmmod","sigmod","icde", "kse","trec","geoinfo","sacmat","data","dbsk","qomex","sigkdd","ejasp","dud","jserd","ida","di","fams","fcsc","fcomp","nips","cvpr","mm","miccai", "euroweb", "tapd", "transai", "ijissc", "ceemas", "fasec", "actaip", "knowledge", "bildmed", "IEEEcit", "ijsose", "pvg", "consensusday", "focs", "cikm", "edbt", "icdm", "tkde", "tods", "dawak", "mdm", "semweb", "kdd", "sdm", "pdis", "semantics", "snam", "pods", "dbtest", "fuzzy", "icacs", "acsw", "smc", "dcc", "icist", "recsys", "vlsid", "icjnn", "adc", "btw", "iccci"}, "my_small_bib8.xml");
 
-            //benchmark();
+
+            benchmark();
 
 
         } catch (SQLException e) {
@@ -101,40 +92,6 @@ public class Main {
         System.out.println("Data loaded!");
     }
 
-    public static Set<String> countVenues(String xmlPath) {
-        Set<String> venues = new HashSet<>();
-        try {
-            SAXParserFactory factory = SAXParserFactory.newInstance();
-            factory.setFeature("http://xml.org/sax/features/namespaces", false);
-            factory.setFeature("http://xml.org/sax/features/validation", false);
-            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-dtd-grammar", false);
-            factory.setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false);
-
-            SAXParser saxParser = factory.newSAXParser();
-
-            DefaultHandler handler = new DefaultHandler() {
-                @Override
-                public void startElement(String uri, String localName, String qName, Attributes attributes) {
-                    String key = attributes.getValue("key");
-                    if (key != null) {
-                        String[] parts = key.split("/");
-                        if (parts.length >= 2) {
-                            venues.add(parts[1]); // z.B. sigmod, vldb, etc.
-                        }
-                    }
-                }
-            };
-
-            InputStream inputStream = new FileInputStream(xmlPath);
-            saxParser.parse(inputStream, handler);
-
-        } catch (Exception e) {
-            e.printStackTrace();
-        }
-
-        System.out.println("Anzahl verschiedener Venues: " + venues.size());
-        return venues;
-    }
 
     public static DblpHandler parse_xml(String fileName){
         try{
@@ -500,113 +457,245 @@ public class Main {
     private static void test_fenster_optimierung() throws SQLException {
         System.out.println("\n=== Phase 3.1 - Fenstergrößen-Optimierung ===");
 
-        // Test für descendants (Knoten-ID 2)
-        String testDescendants = """
-        SELECT 
-            (SELECT COUNT(*) FROM accel('descendants', 2)) AS original_count,
-            (SELECT COUNT(*) FROM accel_optimized('descendants', 2)) AS optimized_count,
-            (SELECT NOT EXISTS (
-                (SELECT id FROM accel('descendants', 2) EXCEPT SELECT id FROM accel_optimized('descendants', 2))
-                UNION
-                (SELECT id FROM accel_optimized('descendants', 2) EXCEPT SELECT id FROM accel('descendants', 2))
-            )) AS is_correct
-        """;
+        // Ergebnisse für die Tabellen in LaTeX sammeln
+        Map<String, String> axisResults = new LinkedHashMap<>();
 
-        // Test für ancestors (Knoten-ID 4)
-        String testAncestors = """
-        SELECT 
-            (SELECT COUNT(*) FROM accel('ancestors', 4)) AS original_count,
-            (SELECT COUNT(*) FROM accel_optimized('ancestors', 4)) AS optimized_count,
-            (SELECT NOT EXISTS (
-                (SELECT id FROM accel('ancestors', 4) EXCEPT SELECT id FROM accel_optimized('ancestors', 4))
-                UNION
-                (SELECT id FROM accel_optimized('ancestors', 4) EXCEPT SELECT id FROM accel('ancestors', 4))
-            )) AS is_correct
-        """;
+        // Abfragen für die verschiedenen Achsen
+        String[] queries = {
+                // Ancestor für Daniel Ulrich Schmitt (Knoten-ID 4)
+                "SELECT COUNT(*) AS count, string_agg(ancestor_id::text, ', ' ORDER BY ancestor_id) AS ids " +
+                        "FROM get_ancestors(4)",
 
-        String testFollowingSiblings = """
-SELECT 
-    (SELECT COUNT(*) FROM accel('following_siblings', 3)) AS original_count,
-    (SELECT COUNT(*) FROM accel_optimized('following_siblings', 3)) AS optimized_count,
-    (SELECT NOT EXISTS (
-        (SELECT id FROM accel('following_siblings', 3) EXCEPT SELECT id FROM accel_optimized('following_siblings', 3))
-        UNION
-        (SELECT id FROM accel_optimized('following_siblings', 3) EXCEPT SELECT id FROM accel('following_siblings', 3))
-    )) AS is_correct
-""";
+                // Descendants für Bib-Knoten (ID 2)
+                "SELECT COUNT(*) AS count, string_agg(descendant_id::text, ', ' ORDER BY descendant_id) AS ids " +
+                        "FROM get_descendants(2)",
 
-        String testPrecedingSiblings = """
-SELECT 
-    (SELECT COUNT(*) FROM accel('preceding_siblings', 18)) AS original_count,
-    (SELECT COUNT(*) FROM accel_optimized('preceding_siblings', 18)) AS optimized_count,
-    (SELECT NOT EXISTS (
-        (SELECT id FROM accel('preceding_siblings', 18) EXCEPT SELECT id FROM accel_optimized('preceding_siblings', 18))
-        UNION
-        (SELECT id FROM accel_optimized('preceding_siblings', 18) EXCEPT SELECT id FROM accel('preceding_siblings', 18))
-    )) AS is_correct
-""";
+                // Following für SchmittKAMM23
+                "SELECT COUNT(*) AS count, string_agg(sibling_id::text, ', ' ORDER BY sibling_id) AS ids " +
+                        "FROM get_following_siblings((SELECT id FROM node WHERE s_id = 'SchmittKAMM23'))",
+
+                // Preceding für SchmittKAMM23
+                "SELECT COUNT(*) AS count, string_agg(sibling_id::text, ', ' ORDER BY sibling_id) AS ids " +
+                        "FROM get_preceding_siblings((SELECT id FROM node WHERE s_id = 'SchmittKAMM23'))",
+
+                // Following für SchalerHS23
+                "SELECT COUNT(*) AS count, string_agg(sibling_id::text, ', ' ORDER BY sibling_id) AS ids " +
+                        "FROM get_following_siblings((SELECT id FROM node WHERE s_id = 'SchalerHS23'))",
+
+                // Preceding für SchalerHS23
+                "SELECT COUNT(*) AS count, string_agg(sibling_id::text, ', ' ORDER BY sibling_id) AS ids " +
+                        "FROM get_preceding_siblings((SELECT id FROM node WHERE s_id = 'SchalerHS23'))"
+        };
+
+        // Achsenbezeichnungen in der gewünschten Reihenfolge
+        String[] axisNames = {
+                "ancestor",
+                "descendants",
+                "following SchmittKAMM23",
+                "preceeding SchmittKAMM23",
+                "following SchalerHS23",
+                "preceeding SchalerHS23"
+        };
 
         try (Statement stmt = connection.createStatement()) {
-            // Test descendants
-            ResultSet rs = stmt.executeQuery(testDescendants);
-            if (rs.next()) {
-                System.out.println("Test für descendants (Knoten 2):");
-                System.out.println("Originale Knoten: " + rs.getInt("original_count"));
-                System.out.println("Optimierte Knoten: " + rs.getInt("optimized_count"));
-                System.out.println("Ergebnisse identisch? " + rs.getBoolean("is_correct"));
-            }
-
-            // Test ancestors
-            rs = stmt.executeQuery(testAncestors);
-            if (rs.next()) {
-                System.out.println("Test für ancestors (Knoten 4):");
-                System.out.println("Originale Knoten: " + rs.getInt("original_count"));
-                System.out.println("Optimierte Knoten: " + rs.getInt("optimized_count"));
-                System.out.println("Ergebnisse identisch? " + rs.getBoolean("is_correct"));
-            }
-            rs = stmt.executeQuery(testFollowingSiblings);
-            if (rs.next()) {
-                System.out.println("Test für following siblings (Knoten 3):");
-                System.out.println("Originale Knoten: " + rs.getInt("original_count"));
-                System.out.println("Optimierte Knoten: " + rs.getInt("optimized_count"));
-                System.out.println("Ergebnisse identisch? " + rs.getBoolean("is_correct"));
-            }
-            rs = stmt.executeQuery(testPrecedingSiblings);
-            if (rs.next()) {
-                System.out.println("Test für preceding siblings (Knoten 18):");
-                System.out.println("Originale Knoten: " + rs.getInt("original_count"));
-                System.out.println("Optimierte Knoten: " + rs.getInt("optimized_count"));
-                System.out.println("Ergebnisse identisch? " + rs.getBoolean("is_correct"));
+            for (int i = 0; i < queries.length; i++) {
+                ResultSet rs = stmt.executeQuery(queries[i]);
+                if (rs.next()) {
+                    String ids = rs.getString("ids");
+                    String count = rs.getString("count");
+                    axisResults.put(axisNames[i], formatIds(ids) + " & " + count);
+                } else {
+                    axisResults.put(axisNames[i], "- & 0");
+                }
             }
         }
+
+        // Ergebnisse in LaTeX-Format ausgeben
+        printLatexTable(axisResults, "Ergebnisse der XPath-Berechnung auf Edge Modell aus Phase 1");
+    }
+
+    private static String formatIds(String ids) {
+        if (ids == null || ids.isEmpty()) {
+            return "-";
+        }
+
+        // IDs in numerischer Reihenfolge sortieren
+        List<Integer> idList = new ArrayList<>();
+        for (String id : ids.split(", ")) {
+            if (!id.trim().isEmpty()) {
+                idList.add(Integer.parseInt(id.trim()));
+            }
+        }
+        Collections.sort(idList);
+
+        // Bereiche identifizieren (z.B. 4-17)
+        List<String> formatted = new ArrayList<>();
+        if (idList.isEmpty()) {
+            return "-";
+        }
+
+        int start = idList.get(0);
+        int prev = start;
+
+        for (int i = 1; i < idList.size(); i++) {
+            int current = idList.get(i);
+            if (current != prev + 1) {
+                addRange(formatted, start, prev);
+                start = current;
+            }
+            prev = current;
+        }
+        addRange(formatted, start, prev);
+
+        return String.join(", ", formatted);
+    }
+
+    private static void addRange(List<String> list, int start, int end) {
+        if (start == end) {
+            list.add(String.valueOf(start));
+        } else if (end - start == 1) {
+            list.add(start + ", " + end);
+        } else {
+            list.add(start + "-" + end);
+        }
+    }
+
+    private static void printLatexTable(Map<String, String> results, String caption) {
+        System.out.println("\n\\begin{table}[h]");
+        System.out.println("    \\centering");
+        System.out.println("    \\begin{center}");
+        System.out.println("        \\begin{tabular}{ l | c c }");
+        System.out.println("            \\toprule");
+        System.out.println("            Achse & Ergebnisknoten ID's & Ergebnisgröße\\\\");
+        System.out.println("            \\midrule");
+
+        // Ausgabe in festgelegter Reihenfolge
+        String[] axes = {
+                "ancestor",
+                "descendants",
+                "following SchmittKAMM23",
+                "preceeding SchmittKAMM23",
+                "following SchalerHS23",
+                "preceeding SchalerHS23"
+        };
+
+        for (String axis : axes) {
+            String result = results.getOrDefault(axis, " & ");
+            System.out.println("            " + axis + " & " + result + " \\\\");
+        }
+
+        System.out.println("            \\bottomrule");
+        System.out.println("        \\end{tabular}");
+        System.out.println("    \\end{center}");
+        System.out.println("    \\caption{" + caption + "}");
+        System.out.println("    \\label{tab:ErgebnisseDerXPathBerechnug}");
+        System.out.println("\\end{table}");
     }
 
     // 2. Neue Testmethode für Phase 3.2
     private static void test_ff30() throws SQLException {
         System.out.println("\n=== Phase 3.2 - Single-Axis-Zugriff (FF30) ===");
 
-        // Test für descendants (Knoten-ID 2)
+        // Ergebnisse für die Tabelle sammeln
+        Map<String, String> axisResults = new LinkedHashMap<>();
+
+        // Abfrage für descendants des Bib-Knotens (ID 2)
         String testDescendants = """
         SELECT 
-            (SELECT COUNT(*) FROM accel('descendants', 2)) AS original_count,
-            (SELECT COUNT(*) FROM accel_single_axis_ff30('descendants', 2)) AS optimized_count,
-                (SELECT NOT EXISTS (
-        (SELECT s_id FROM accel('descendants', 2) EXCEPT SELECT s_id FROM accel_single_axis_ff30('descendants', 2))
-        UNION
-        (SELECT s_id FROM accel_single_axis_ff30('descendants', 2) EXCEPT SELECT s_id FROM accel('descendants', 2))
-    )) AS is_correct
-        """;
+            COUNT(*) AS count,
+            string_agg(id::text, ', ' ORDER BY id) AS ids
+        FROM accel_single_axis_ff30('descendants', 2)
+    """;
 
         try (Statement stmt = connection.createStatement()) {
-            // Test descendants
             ResultSet rs = stmt.executeQuery(testDescendants);
             if (rs.next()) {
-                System.out.println("Test für descendants (Knoten 2):");
-                System.out.println("Originale Knoten: " + rs.getInt("original_count"));
-                System.out.println("Optimierte Knoten: " + rs.getInt("optimized_count"));
-                System.out.println("Ergebnisse identisch? " + rs.getBoolean("is_correct"));
+                String ids = rs.getString("ids");
+                String count = rs.getString("count");
+                axisResults.put("descendants", formatIds(ids) + " & " + count);
+            } else {
+                axisResults.put("descendants", "- & 0");
             }
         }
+
+        // Zusätzlich: Identität einiger Knoten anzeigen
+        Map<Integer, String> nodeIdentities = getNodeIdentities();
+
+        // Ergebnisse in LaTeX-Format ausgeben
+        printSingleAxisLatexTable(axisResults, nodeIdentities);
+    }
+
+    private static Map<Integer, String> getNodeIdentities() throws SQLException {
+        Map<Integer, String> identities = new LinkedHashMap<>();
+
+        // Einige repräsentative Knoten abfragen
+        String query = "SELECT id, s_id, type, content " +
+                "FROM node " +
+                "WHERE id IN (2, 3, 18) " +  // Beispielknoten
+                "ORDER BY id";
+
+        try (Statement stmt = connection.createStatement();
+             ResultSet rs = stmt.executeQuery(query)) {
+            while (rs.next()) {
+                int id = rs.getInt("id");
+                String s_id = rs.getString("s_id");
+                String type = rs.getString("type");
+                String content = rs.getString("content");
+
+                String identity = type;
+                if (s_id != null) identity += " (" + s_id + ")";
+                if (content != null) identity += ": " + shortenContent(content);
+
+                identities.put(id, identity);
+            }
+        }
+
+        return identities;
+    }
+
+    private static String shortenContent(String content) {
+        if (content.length() > 20) {
+            return content.substring(0, 17) + "...";
+        }
+        return content;
+    }
+
+    private static void printSingleAxisLatexTable(Map<String, String> results, Map<Integer, String> identities) {
+        System.out.println("\n\\begin{table}[h]");
+        System.out.println("    \\centering");
+        System.out.println("    \\begin{center}");
+        System.out.println("        \\begin{tabular}{ l | c c }");
+        System.out.println("            \\toprule");
+        System.out.println("            Achse & Ergebnisknoten ID's & Ergebnisgröße\\\\");
+        System.out.println("            \\midrule");
+
+        // Descendants-Zeile
+        for (Map.Entry<String, String> entry : results.entrySet()) {
+            System.out.println("            " + entry.getKey() + " & " + entry.getValue() + " \\\\");
+        }
+
+        System.out.println("            \\bottomrule");
+        System.out.println("        \\end{tabular}");
+        System.out.println("    \\end{center}");
+
+        // Zusätzliche Tabelle für Knotenidentitäten
+        System.out.println("    \\vspace{5mm}");
+        System.out.println("    \\begin{center}");
+        System.out.println("        \\begin{tabular}{ l | l }");
+        System.out.println("            \\toprule");
+        System.out.println("            Knoten-ID & Identität\\\\");
+        System.out.println("            \\midrule");
+
+        for (Map.Entry<Integer, String> entry : identities.entrySet()) {
+            System.out.println("            " + entry.getKey() + " & " + entry.getValue() + " \\\\");
+        }
+
+        System.out.println("            \\bottomrule");
+        System.out.println("        \\end{tabular}");
+        System.out.println("    \\end{center}");
+        System.out.println("    \\caption{Ergebnisse der XPath-Berechnung des XPath-Accelerators aus Phase 3 mit nur einer Achse}");
+        System.out.println("    \\label{tab:SingleAxisResults}");
+        System.out.println("\\end{table}");
     }
 
     public static void to_edge_model(DblpHandler handler) throws SQLException {
@@ -1011,8 +1100,8 @@ SELECT
     }
 
     private static void benchmark() throws SQLException{
-        String[] file_names={"my_small_bib.xml"};
-        int ITERATIONS=50;
+        String[] file_names={"my_small_bib.xml", "my_small_bib2.xml", "my_small_bib4.xml", "my_small_bib8.xml"};
+        int ITERATIONS=20;
 
         String filePath_results = "benchmark_resultsPh4.csv";
         try (FileWriter writer = new FileWriter(filePath_results)) {
@@ -1020,14 +1109,17 @@ SELECT
             System.out.println("Writing results to csv file...");
 
             for(String file_name:file_names){
+                System.out.println("On:" + file_name);
                 // parse the file to construct the tree structure
                 dropTables();
                 createTables();
-
+                System.out.println("Before to parse");
                 DblpHandler handler=parse_xml("my_small_bib/"+file_name);
+                System.out.println("Before to edge");
                 to_edge_model(handler);
+                System.out.println("After to edge");
                 createIndexes();
-
+                System.out.println("After to index");
                 long avg_time_edge_ancestors=0;
                 long avg_time_xpath_ancestors=0;
                 long avg_time_xpath_window_ancestors=0;
@@ -1044,10 +1136,13 @@ SELECT
                 for(int i=1;i<=ITERATIONS;i++){
                     int random_article_id=get_random_article_id();
                     int random_year_id=get_random_year_id();
-
+                    System.out.println("I am in the loop");
                     avg_time_edge_ancestors+=execute_function_edge(random_article_id, "ancestors");
+                    System.out.println("edge");
                     avg_time_xpath_ancestors+=execute_function_xpath(random_article_id,"ancestors");
+                    System.out.println("xpath");
                     avg_time_xpath_window_ancestors+=execute_function_xpath_smaller_window(random_article_id, "ancestors");
+                    System.out.println("optimized window");
 
                     avg_time_edge_descendants+=execute_function_edge(random_year_id, "descendants");
                     avg_time_xpath_descendants+=execute_function_xpath(random_year_id, "descendants");
