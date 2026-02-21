@@ -11,7 +11,7 @@ public class Main {
     private static final String DB_HOST = "localhost";
     private static final String DB_NAME = "Datenmanagement_1";
     private static final String DB_USER = "postgres";
-    private static final String DB_PASSWORD = "cat987";
+    private static final String DB_PASSWORD = "";
 
     public static void main(String[] args) {
         String url = "jdbc:postgresql://" + DB_HOST + "/" + DB_NAME;

@@ -23,7 +23,7 @@ public class Main {
     private static final String DB_HOST = "localhost";
     private static final String DB_NAME = "Datenmanagement_3";
     private static final String DB_USER = "postgres";
-    private static final String DB_PASSWORD = "cat987";
+    private static final String DB_PASSWORD = "";
 
     private static Connection connection;
 
